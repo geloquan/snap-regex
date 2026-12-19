@@ -1,16 +1,12 @@
 import '../css/app.css';
-import { createInertiaApp, router } from '@inertiajs/react';
+import { createRoot } from 'react-dom/client';
 
-void createInertiaApp({
-    serverHead: true,
-    progress: {
-        color: '#F53003',
-    },
-});
+import DesktopApp from './DesktopApp';
 
-if (import.meta.env.DEV && typeof document !== 'undefined') {
-    document.addEventListener('laravel:restarted', (event) => {
-        event.preventDefault();
-        router.reload();
-    });
+const rootElement = document.getElementById('root');
+
+if (!rootElement) {
+    throw new Error('The application root element was not found.');
 }
+
+createRoot(rootElement).render(<DesktopApp />);

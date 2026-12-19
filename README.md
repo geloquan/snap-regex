@@ -8,7 +8,6 @@
 ![Laravel](https://img.shields.io/badge/Laravel-FF2D20?style=flat&logo=laravel&logoColor=white)
 ![Tauri](https://img.shields.io/badge/Tauri%20v2-24C8DB?style=flat&logo=tauri&logoColor=white)
 ![React](https://img.shields.io/badge/React-20232A?style=flat&logo=react&logoColor=61DAFB)
-![Inertia.js](https://img.shields.io/badge/Inertia.js-9553E9?style=flat&logo=inertia&logoColor=white)
 ![PostgreSQL](https://img.shields.io/badge/PostgreSQL%2017-4169E1?style=flat&logo=postgresql&logoColor=white)
 ![Platform](https://img.shields.io/badge/platform-Windows-0078D6?style=flat&logo=windows&logoColor=white)
 ![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)
@@ -82,19 +81,19 @@ flowchart LR
 
 | Layer | Technology |
 |-------|------------|
-| Language | Rust 1.100.1 |
-| Backend Framework | Laravel (Rust) 0.1 |
+| Language | Rust 1.99 |
+| Backend Framework | Laravel Rust 0.4 |
 | Web Server | Axum + Tokio (via Laravel Rust) |
 | Desktop Shell | Tauri v2 |
-| Frontend | React with Inertia.js (`inertia-laravel-rust` 0.1.1) |
+| Frontend | React + TypeScript + Vite |
 | Database | PostgreSQL 17 |
 
 ## How It Works
 
 EditBridge is two pieces that work together:
 
-- **Laravel Rust backend**: serves the app and does the work of parsing edits, matching them against the target, building diffs, and writing files. It also serves the React and Inertia.js UI, and stores edit batches and history in PostgreSQL.
-- **Tauri v2 shell**: opens the UI in a native window using the operating system's WebView, so there is no bundled browser engine, and provides native file and folder dialogs.
+- **Laravel Rust API**: serves stateless JSON endpoints under `/api`; the desktop frontend communicates with it over HTTP.
+- **Tauri v2 shell**: opens the React UI in a native window using the operating system's WebView. The frontend calls the Laravel Rust API over HTTP.
 
 Neither piece needs a Node or PHP runtime at run time. Node is only used to build the React frontend.
 
@@ -102,7 +101,7 @@ Neither piece needs a Node or PHP runtime at run time. Node is only used to buil
 
 ### Prerequisites
 
-- Rust toolchain (1.100.1)
+- Rust toolchain (1.99)
 - PostgreSQL 17, running locally with a database named `laravel`
 - Tauri v2 prerequisites for Windows (WebView2 and MSVC build tools)
 - Node.js and a package manager, for building the React frontend at development time only
@@ -111,26 +110,26 @@ Neither piece needs a Node or PHP runtime at run time. Node is only used to buil
 
 ```bash
 cp .env.example .env
-# set APP_KEY and check DATABASE_URL
+# set APP_KEY, check DATABASE_URL, and set VITE_API_URL if the API is not on localhost:8000
 ```
 
 ### Development
 
 ```bash
-# Start the Laravel Rust backend
-laravel serve
+# Start the API, queue worker, frontend, and Tauri desktop shell
+npm run dev
 
-# In a second terminal, start the Tauri shell
-cargo tauri dev
+# Or start only the Laravel Rust API
+laravel serve
 ```
 
 ### Build the executable
 
 ```bash
-cargo tauri build
+npm run tauri:build
 ```
 
-The installer and executable are written to `src-tauri/target/release/`.
+The installer and executable are written to `src-tauri/target/release/`. The Laravel Rust API is a separate process and must be deployed and running at `VITE_API_URL` (default: `http://localhost:8000`).
 
 ## Safety
 

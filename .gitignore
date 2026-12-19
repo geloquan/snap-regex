@@ -12,9 +12,12 @@
 /.vscode
 /.zed
 /bootstrap/ssr
+/dist
 /node_modules
 /public/build
 /public/hot
+/src-tauri/gen/schemas
+/src-tauri/target
 /storage/framework/sessions/
 /target
 Thumbs.db
