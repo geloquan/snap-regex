@@ -1,0 +1,17 @@
+# Line length and indentation
+max_width = 120
+hard_tabs = false
+tab_spaces = 2
+
+# Imports and module organization
+imports_granularity = "Crate"
+reorder_imports = true
+reorder_modules = true
+
+# Formatting preferences
+newline_style = "Unix"
+use_field_init_shorthand = true
+use_try_shorthand = true
+match_arm_blocks = true
+trailing_comma = "Vertical"
+trailing_semicolon = true
