@@ -20,9 +20,12 @@
 
 ## Overview
 
-When you ask a browser chatbot (ChatGPT, Claude, and others) to change a large file, you usually end up doing the tedious part yourself. You have to tell it to answer in find/replace format, then copy each replacement one by one and paste it into the right place.
+When you ask a browser chatbot (ChatGPT, Claude, and others) to change a large file, you usually end up doing the
+tedious part yourself. You have to tell it to answer in find/replace format, then copy each replacement one by one and
+paste it into the right place.
 
-EditBridge removes that step. Copy the chatbot's whole response, explanation included, and paste it into EditBridge. Tell it which file or directory to change, review the diff, and apply.
+EditBridge removes that step. Copy the chatbot's whole response, explanation included, and paste it into EditBridge.
+Tell it which file or directory to change, review the diff, and apply.
 
 ## The Workflow
 
@@ -52,19 +55,19 @@ EditBridge removes that step. Copy the chatbot's whole response, explanation inc
 
 ```mermaid
 flowchart LR
-    subgraph Input
-        A[LLM response]
-        B[Target dir/file]
-    end
-    C[Parse edits]
-    D[Match in target]
-    E[Show diffs]
-    F[Apply changes]
-    A --> C
-    B --> D
-    C --> D
-    D --> E
-    E -- Yes --> F
+  subgraph Input
+    A[LLM response]
+    B[Target dir/file]
+  end
+  C[Parse edits]
+  D[Match in target]
+  E[Show diffs]
+  F[Apply changes]
+  A --> C
+  B --> D
+  C --> D
+  D --> E
+  E -- Yes --> F
 ```
 
 ## Features
@@ -79,21 +82,23 @@ flowchart LR
 
 ## Tech Stack
 
-| Layer | Technology |
-|-------|------------|
-| Language | Rust 1.99 |
-| Backend Framework | Laravel Rust 0.4 |
-| Web Server | Axum + Tokio (via Laravel Rust) |
-| Desktop Shell | Tauri v2 |
-| Frontend | React + TypeScript + Vite |
-| Database | PostgreSQL 17 |
+| Layer             | Technology                      |
+|-------------------|---------------------------------|
+| Language          | Rust 1.99                       |
+| Backend Framework | Laravel Rust 0.4                |
+| Web Server        | Axum + Tokio (via Laravel Rust) |
+| Desktop Shell     | Tauri v2                        |
+| Frontend          | React + TypeScript + Vite       |
+| Database          | PostgreSQL 17                   |
 
 ## How It Works
 
 EditBridge is two pieces that work together:
 
-- **Laravel Rust API**: serves stateless JSON endpoints under `/api`; the desktop frontend communicates with it over HTTP.
-- **Tauri v2 shell**: opens the React UI in a native window using the operating system's WebView. The frontend calls the Laravel Rust API over HTTP.
+- **Laravel Rust API**: serves stateless JSON endpoints under `/api`; the desktop frontend communicates with it over
+  HTTP.
+- **Tauri v2 shell**: opens the React UI in a native window using the operating system's WebView. The frontend calls the
+  Laravel Rust API over HTTP.
 
 Neither piece needs a Node or PHP runtime at run time. Node is only used to build the React frontend.
 
@@ -129,7 +134,8 @@ laravel serve
 npm run tauri:build
 ```
 
-The installer and executable are written to `src-tauri/target/release/`. The Laravel Rust API is a separate process and must be deployed and running at `VITE_API_URL` (default: `http://localhost:8000`).
+The installer and executable are written to `src-tauri/target/release/`. The Laravel Rust API is a separate process and
+must be deployed and running at `VITE_API_URL` (default: `http://localhost:8000`).
 
 ## Safety
 
