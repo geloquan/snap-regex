@@ -17,6 +17,8 @@ const label = 'text-[13px] font-medium text-stone-400';
 const repositoryUrl = 'https://github.com/geloquan/snap-regex';
 const licenseUrl = `${repositoryUrl}/blob/main/LICENSE.md`;
 
+type ErrorLog = { id: number; message: string; time: Date };
+
 type FeedbackIconKind = 'copy' | 'paste' | 'success' | 'failed';
 
 function FeedbackIcon({kind, className = 'h-4 w-4'}: { kind: FeedbackIconKind; className?: string }) {
@@ -241,7 +243,19 @@ export default function DesktopApp() {
   const [settings, setSettings] = useState<Settings>(defaultSettings);
   const [loaded, setLoaded] = useState(false);
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const [errorLogs, setErrorLogs] = useState<ErrorLog[]>([]);
+  const [readCount, setReadCount] = useState(0);
+  const [showErrorLogs, setShowErrorLogs] = useState(false);
+  const nextLogId = useRef(0);
+  const unreadErrors = Math.max(0, errorLogs.length - readCount);
+  const setError = (message: string | null) => {
+    if (message === null) return;
+    setErrorLogs((previous) => [...previous, {id: nextLogId.current++, message, time: new Date()}]);
+  };
+
+  useEffect(() => {
+    if (showErrorLogs) setReadCount(errorLogs.length);
+  }, [showErrorLogs, errorLogs.length]);
   const [dragging, setDragging] = useState(false);
   const [output, setOutput] = useState('');
   const [parsedEdits, setParsedEdits] = useState<Edit[]>([]);
@@ -526,13 +540,70 @@ export default function DesktopApp() {
         @keyframes snap-shake { 0%, 100% { transform: translateX(0); } 20%, 60% { transform: translateX(-4px); } 40%, 80% { transform: translateX(4px); } }
         .snap-pop { animation: snap-pop 220ms ease-out; }
         .snap-shake { animation: snap-shake 300ms ease-in-out; }
-        @media (prefers-reduced-motion: reduce) { .snap-pop, .snap-shake { animation: none; } }
+        @keyframes snap-bump { 0% { transform: scale(1); } 35% { transform: scale(1.7); } 65% { transform: scale(0.9); } 100% { transform: scale(1); } }
+        .snap-bump { animation: snap-bump 400ms cubic-bezier(0.34, 1.56, 0.64, 1); }
+        @media (prefers-reduced-motion: reduce) { .snap-pop, .snap-shake, .snap-bump { animation: none; } }
       `}</style>
       {dragging && (
         <div
           className="pointer-events-none absolute inset-4 z-10 flex items-center justify-center rounded border border-dashed border-orange-500 bg-stone-950/90 text-sm text-orange-300">
           Drop to set the target path
         </div>
+      )}
+      {showErrorLogs && (
+        <>
+          <button
+            aria-label="Close error logs"
+            className="fixed inset-0 z-30 cursor-default bg-stone-950/30"
+            onClick={() => setShowErrorLogs(false)}
+            tabIndex={-1}
+            type="button"
+          />
+          <aside
+            id="error-logs"
+            className="fixed inset-y-0 right-0 z-40 flex w-80 max-w-[85%] flex-col gap-3 border-l border-stone-700 bg-stone-900/70 px-4 py-4 text-xs text-stone-300 shadow-2xl backdrop-blur-md"
+          >
+            <div className="flex items-center justify-between gap-2">
+              <h2 className="font-mono text-sm font-medium text-stone-200">
+                Error logs · {errorLogs.length}
+              </h2>
+              <div className="flex items-center gap-2">
+                <button
+                  className={`${secondary} px-2 py-1 text-xs`}
+                  disabled={errorLogs.length === 0}
+                  onClick={() => {
+                    setErrorLogs([]);
+                    setReadCount(0);
+                  }}
+                  type="button"
+                >
+                  Clear logs
+                </button>
+                <button
+                  className={`${secondary} px-2 py-1 text-xs`}
+                  onClick={() => setShowErrorLogs(false)}
+                  type="button"
+                >
+                  Close
+                </button>
+              </div>
+            </div>
+            {errorLogs.length === 0 ? (
+              <p className="text-stone-500">No errors logged.</p>
+            ) : (
+              <ul className="flex min-h-0 flex-1 flex-col gap-2 overflow-y-auto">
+                {[...errorLogs].reverse().map((log) => (
+                  <li className="rounded border border-stone-800 bg-stone-950/60 px-3 py-2" key={log.id}>
+                    <div className="font-mono text-[11px] text-stone-500">
+                      {log.time.toLocaleTimeString()}
+                    </div>
+                    <div className="mt-1 break-words text-rose-400">{log.message}</div>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </aside>
+        </>
       )}
       <section className={`mx-auto flex w-full max-w-4xl flex-1 flex-col ${brutal ? 'gap-3' : 'gap-4'}`}>
         <header
@@ -553,6 +624,24 @@ export default function DesktopApp() {
             <span className="font-mono text-xs text-stone-500">
                             {desktop ? 'Tauri desktop' : 'Web preview'}
                         </span>
+            <button
+              aria-controls="error-logs"
+              aria-expanded={showErrorLogs}
+              className={`${secondary} inline-flex items-center gap-1.5 !px-2 !py-1 text-xs`}
+              onClick={() => setShowErrorLogs(true)}
+              type="button"
+            >
+              Errors
+              {unreadErrors > 0 && (
+                <span
+                  aria-label={`${unreadErrors} unread error${unreadErrors === 1 ? '' : 's'}`}
+                  className="snap-bump inline-block rounded-full bg-rose-500 px-1.5 font-mono text-[11px] leading-4 tabular-nums text-stone-950"
+                  key={unreadErrors}
+                >
+                  {unreadErrors}
+                </span>
+              )}
+            </button>
           </div>
 
           <div className="flex items-center gap-2">
@@ -618,69 +707,89 @@ export default function DesktopApp() {
           </div>
         </header>
 
-        {!pocket && showTechStack && (
-          <aside
-            id="tech-stack"
-            className="rounded border border-stone-800 bg-stone-900 px-4 py-3 text-xs text-stone-400"
+        {settings.displayMode !== 'pocket' && showTechStack && (
+          <div
+            className={brutal ? 'fixed inset-0 z-20 bg-stone-950/30' : undefined}
+            onClick={
+              brutal
+                ? (event) => {
+                    if (!(event.target as HTMLElement).closest('a')) setShowTechStack(false);
+                  }
+                : undefined
+            }
           >
-            <div className="flex flex-wrap items-baseline justify-between gap-2">
-              <h2 className="font-mono text-sm font-medium text-stone-200">Tech stack</h2>
-              <a
-                className="text-orange-400 underline underline-offset-2 hover:text-orange-300"
-                href={repositoryUrl}
-                onClick={(event) => {
-                  event.preventDefault();
-                  openExternalUrl(repositoryUrl, desktop);
-                }}
-                rel="noreferrer"
-                target="_blank"
-              >
-                View source on GitHub
-              </a>
-            </div>
-            <dl className="mt-3 grid gap-x-4 gap-y-1 sm:grid-cols-2">
-              <div className="flex gap-2">
-                <dt className="text-stone-500">Language</dt>
-                <dd>Rust 1.99</dd>
+```
+
+FILE: DesktopApp.tsx
+FIND:
+
+            <aside
+              id="tech-stack"
+              className={
+                brutal
+                  ? 'fixed inset-y-0 left-0 z-20 w-72 max-w-[85%] overflow-y-auto border-r border-stone-700 bg-stone-900/70 px-4 py-4 text-xs text-stone-300 shadow-2xl backdrop-blur-md'
+                  : 'rounded border border-stone-800 bg-stone-900 px-4 py-3 text-xs text-stone-400'
+              }
+            >
+              <div className="flex flex-wrap items-baseline justify-between gap-2">
+                <h2 className="font-mono text-sm font-medium text-stone-200">Tech stack</h2>
+                <a
+                  className="text-orange-400 underline underline-offset-2 hover:text-orange-300"
+                  href={repositoryUrl}
+                  onClick={(event) => {
+                    event.preventDefault();
+                    openExternalUrl(repositoryUrl, desktop);
+                  }}
+                  rel="noreferrer"
+                  target="_blank"
+                >
+                  View source on GitHub
+                </a>
               </div>
-              <div className="flex gap-2">
-                <dt className="text-stone-500">Backend</dt>
-                <dd>Laravel Rust {apiStatus.state === 'ready' ? apiStatus.version : 'N/A'}</dd>
-              </div>
-              <div className="flex gap-2">
-                <dt className="text-stone-500">Web server</dt>
-                <dd>Axum + Tokio</dd>
-              </div>
-              <div className="flex gap-2">
-                <dt className="text-stone-500">Desktop</dt>
-                <dd>Tauri v2</dd>
-              </div>
-              <div className="flex gap-2">
-                <dt className="text-stone-500">Frontend</dt>
-                <dd>React + TypeScript + Vite</dd>
-              </div>
-              <div className="flex gap-2">
-                <dt className="text-stone-500">Database</dt>
-                <dd>PostgreSQL 17</dd>
-              </div>
-            </dl>
-            <p className="mt-3">
-              Licensed under{' '}
-              <a
-                className="text-orange-400 underline underline-offset-2 hover:text-orange-300"
-                href={licenseUrl}
-                onClick={(event) => {
-                  event.preventDefault();
-                  openExternalUrl(licenseUrl, desktop);
-                }}
-                rel="noreferrer"
-                target="_blank"
-              >
-                MIT
-              </a>
-              .
-            </p>
-          </aside>
+              <dl className="mt-3 grid gap-x-4 gap-y-1 sm:grid-cols-2">
+                <div className="flex gap-2">
+                  <dt className="text-stone-500">Language</dt>
+                  <dd>Rust 1.99</dd>
+                </div>
+                <div className="flex gap-2">
+                  <dt className="text-stone-500">Backend</dt>
+                  <dd>Laravel Rust {apiStatus.state === 'ready' ? apiStatus.version : 'N/A'}</dd>
+                </div>
+                <div className="flex gap-2">
+                  <dt className="text-stone-500">Web server</dt>
+                  <dd>Axum + Tokio</dd>
+                </div>
+                <div className="flex gap-2">
+                  <dt className="text-stone-500">Desktop</dt>
+                  <dd>Tauri v2</dd>
+                </div>
+                <div className="flex gap-2">
+                  <dt className="text-stone-500">Frontend</dt>
+                  <dd>React + TypeScript + Vite</dd>
+                </div>
+                <div className="flex gap-2">
+                  <dt className="text-stone-500">Database</dt>
+                  <dd>PostgreSQL 17</dd>
+                </div>
+              </dl>
+              <p className="mt-3">
+                Licensed under{' '}
+                <a
+                  className="text-orange-400 underline underline-offset-2 hover:text-orange-300"
+                  href={licenseUrl}
+                  onClick={(event) => {
+                    event.preventDefault();
+                    openExternalUrl(licenseUrl, desktop);
+                  }}
+                  rel="noreferrer"
+                  target="_blank"
+                >
+                  MIT
+                </a>
+                .
+              </p>
+            </aside>
+          </div>
         )}
 
         {!pocket && desktop && settings.fsAccess !== 'granted' && (
@@ -735,10 +844,38 @@ export default function DesktopApp() {
           />
         )}
 
-        <div className="flex flex-col gap-2">
-          <label className={label} htmlFor="target">
-            What dir/file?
-          </label>
+        <div
+          className={`flex flex-col gap-3 rounded border border-dashed p-3 ${
+            dragging ? 'border-orange-500 bg-orange-500/10' : 'border-stone-700 bg-stone-900/40'
+          }`}
+        >
+          <div className="flex items-center justify-between gap-3">
+            <label className={label} htmlFor="target">
+              What dir/file?
+            </label>
+            <span className={`flex items-center gap-2 text-xs ${dragging ? 'text-orange-300' : 'text-stone-500'}`}>
+              <svg
+                aria-hidden="true"
+                fill="none"
+                height="14"
+                stroke="currentColor"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                strokeWidth="1.75"
+                viewBox="0 0 16 16"
+                width="14"
+              >
+                <path d="M8 2v7M5 6.5 8 9.5l3-3M2.5 10.5v2a1 1 0 0 0 1 1h9a1 1 0 0 0 1-1v-2"/>
+              </svg>
+              {dragging
+                ? 'Release to set the target'
+                : canBrowse
+                  ? 'Drag a file or folder here, or browse'
+                  : desktop
+                    ? 'Allow file access to drop or browse'
+                    : 'Type a path'}
+            </span>
+          </div>
           <div className="flex gap-2">
             <input
               id="target"
@@ -747,7 +884,7 @@ export default function DesktopApp() {
               onChange={(event) => update({target: event.target.value})}
               placeholder={
                 canBrowse || !desktop
-                  ? 'Drop a file or folder, or type a path…'
+                  ? 'Or type or paste a path…'
                   : 'Allow file access to choose a path'
               }
               spellCheck={false}
@@ -829,17 +966,18 @@ export default function DesktopApp() {
           )}
         </div>
 
-        <div
-          className={`flex justify-between gap-4 ${brutal ? 'flex-col items-stretch' : 'items-center'}`}
-        >
-          <p
-            className={`min-w-0 text-sm ${brutal ? 'break-words whitespace-normal' : 'truncate'}`}
-            role="status"
-            aria-live="polite"
-          >
-            {error && <span className="text-rose-400">{error}</span>}
-          </p>
+        <div className="flex items-center justify-end gap-4">
           <div className={`flex shrink-0 items-center gap-2 ${brutal ? 'justify-end' : ''}`}>
+            {parsedEdits.length > 0 && (
+              <button
+                className="rounded bg-stone-100 px-4 py-2 text-sm font-medium text-stone-950 hover:bg-white disabled:cursor-not-allowed disabled:opacity-40 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-orange-400"
+                disabled={busy || applied || !canBrowse}
+                onClick={() => void applyAll()}
+                type="button"
+              >
+                {applied ? 'Applied' : busy ? 'Applying…' : `Apply all (${parsedEdits.length})`}
+              </button>
+            )}
             <button className={secondary} disabled={settings.text === ''} onClick={clearText} type="button">
               Clear
             </button>
@@ -855,23 +993,6 @@ export default function DesktopApp() {
         </div>
 
         {!brutal && <DiffSection diffText={output} secondary={secondary}/>}
-        {parsedEdits.length > 0 && (
-          <div className="flex items-center justify-between rounded border border-stone-800 bg-stone-900 px-4 py-3">
-                        <span className="text-sm text-stone-300">
-                            {applied
-                              ? `Applied ${parsedEdits.length} edit${parsedEdits.length === 1 ? '' : 's'}.`
-                              : `${parsedEdits.length} edit${parsedEdits.length === 1 ? '' : 's'} ready.`}
-                        </span>
-            <button
-              className="rounded bg-stone-100 px-4 py-2 text-sm font-medium text-stone-950 hover:bg-white disabled:cursor-not-allowed disabled:opacity-40 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-orange-400"
-              disabled={busy || applied || !canBrowse}
-              onClick={() => void applyAll()}
-              type="button"
-            >
-              {applied ? 'Applied' : busy ? 'Applying…' : 'Apply all'}
-            </button>
-          </div>
-        )}
       </section>
     </main>
   );
