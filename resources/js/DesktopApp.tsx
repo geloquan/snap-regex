@@ -43,16 +43,24 @@ export default function DesktopApp() {
 
   const desktop = isTauri();
   const canBrowse = desktop && settings.fsAccess === 'granted';
-  const canProceed = !busy && settings.target.trim() !== '' && settings.text.trim() !== '';
+  const canProceed =
+    !busy &&
+    (!desktop || settings.fsAccess === 'granted') &&
+    settings.target.trim() !== '' &&
+    settings.text.trim() !== '';
 
   const update = (patch: Partial<Settings>) => setSettings((previous) => ({...previous, ...patch}));
 
   const requestAccess = async () => {
-    const granted = await ask(
-      'Snap Regex needs to read and write files in the files and folders you choose so it can apply edits. Allow file system access?',
-      {title: 'File access', kind: 'info', okLabel: 'Allow', cancelLabel: 'Not now'},
-    );
-    update({fsAccess: granted ? 'granted' : 'denied'});
+    try {
+      const granted = await ask(
+        'Snap Regex uses the file or folder locations you choose to process edits. Dragging or selecting a file only provides its path; it does not upload the file contents. Allow file access?',
+        {title: 'File access', kind: 'info', okLabel: 'Allow', cancelLabel: 'Not now'},
+      );
+      update({fsAccess: granted ? 'granted' : 'denied'});
+    } catch (caught) {
+      setError(caught instanceof Error ? caught.message : 'Could not request file access.');
+    }
   };
 
   useEffect(() => {
@@ -63,7 +71,7 @@ export default function DesktopApp() {
   }, []);
 
   useEffect(() => {
-    if (loaded && desktop && settings.fsAccess === 'unknown') {
+    if (loaded && desktop && settings.fsAccess !== 'granted') {
       void requestAccess();
     }
   }, [loaded]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -93,6 +101,8 @@ export default function DesktopApp() {
             return;
           }
           setError(null);
+          setResult(null);
+          setOutput('');
           update({target: payload.paths[0]});
         }
       })
@@ -112,7 +122,11 @@ export default function DesktopApp() {
     setError(null);
     try {
       const picked = await open({directory, multiple: false});
-      if (typeof picked === 'string') update({target: picked});
+      if (typeof picked === 'string') {
+        update({target: picked});
+        setResult(null);
+        setOutput('');
+      }
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : 'Could not open the file picker.');
     }
@@ -217,9 +231,13 @@ export default function DesktopApp() {
           </div>
         </header>
 
-        {desktop && settings.fsAccess === 'denied' && (
+        {desktop && settings.fsAccess !== 'granted' && (
           <div className="flex items-center justify-between gap-4 rounded-lg border border-amber-500/40 bg-amber-500/10 px-4 py-3 text-sm text-amber-200">
-            <span>File access is off. Allow it to browse for files and folders.</span>
+            <span>
+              {settings.fsAccess === 'denied'
+                ? 'File access is off. Allow it to browse for files and folders.'
+                : 'Allow file access to choose a file or folder path.'}
+            </span>
             <button className={secondary} onClick={() => void requestAccess()} type="button">
               Allow file access
             </button>
@@ -262,8 +280,11 @@ export default function DesktopApp() {
             <input
               id="target"
               className={`${field} min-w-0 flex-1 px-3 py-2 font-mono text-sm`}
+              disabled={desktop && !canBrowse}
               onChange={(event) => update({target: event.target.value})}
-              placeholder="Drop a file or folder anywhere, or type a path…"
+              placeholder={
+                canBrowse || !desktop ? 'Drop a file or folder, or type a path…' : 'Allow file access to choose a path'
+              }
               spellCheck={false}
               type="text"
               value={settings.target}

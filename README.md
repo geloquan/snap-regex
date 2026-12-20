@@ -143,6 +143,10 @@ must be deployed and running at `VITE_API_URL` (default: `http://localhost:8000`
 - Regex patterns are handled safely to avoid pathological matching.
 - Edits that match nothing, or match more than once, are reported instead of being silently skipped or applied blindly.
 - Nothing is written until you click **Apply**.
+- The desktop app asks for in-app consent before enabling file and folder selection. Drag-and-drop and the native
+  picker provide the selected path; file contents are not uploaded by the picker.
+- Administrator elevation is not required for normal user files. Windows still controls access to protected locations,
+  which may require separate operating-system permissions.
 
 ## License
 
