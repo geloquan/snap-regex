@@ -64,7 +64,11 @@ fn find_file(target: &Path, files: &[PathBuf], name: &str) -> Option<PathBuf> {
   let normalized = name.replace('\\', "/").trim_start_matches("./").to_string();
   if target.is_file() {
     let target_name = target.file_name().and_then(|part| part.to_str()).unwrap_or_default();
-    return (normalized == target_name || normalized == target.to_string_lossy()).then(|| target.to_path_buf());
+    let target_path = target.to_string_lossy().replace('\\', "/");
+    return (normalized == target_name
+      || normalized == target_path
+      || target_path.ends_with(&format!("/{normalized}")))
+      .then(|| target.to_path_buf());
   }
   files
     .iter()
@@ -133,10 +137,7 @@ fn process(target: String, edits: Vec<Edit>, write: bool) -> Result<ResultPayloa
       }
       old.replacen(&edit.find, &edit.replace, 1)
     };
-    if let Some((_, original, current)) = planned.iter_mut().find(|(planned_path, _, _)| planned_path == &path) {
-      if original != &old {
-        return Err(format!("Internal edit planning conflict for {}", path.display()));
-      }
+    if let Some((_, _, current)) = planned.iter_mut().find(|(planned_path, _, _)| planned_path == &path) {
       *current = new;
     } else {
       planned.push((path, old, new));

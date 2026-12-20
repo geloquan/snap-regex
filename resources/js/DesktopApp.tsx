@@ -4,10 +4,8 @@ import {ask, open} from '@tauri-apps/plugin-dialog';
 import {useEffect, useMemo, useRef, useState} from 'react';
 import {Diff, type FileData, Hunk, parseDiff} from 'react-diff-view';
 import 'react-diff-view/style/index.css';
-import {SAMPLE_DIFF} from './sampleDiff';
-
 import {fetchLaravelVersion} from './api';
-import {applyEdits, type Edit, parseEdits, previewEdits} from './edits';
+import {applyEdits, type Edit, errorMessage, parseEdits, previewEdits} from './edits';
 import {PRE_PROMPT} from './prePrompt';
 import {defaultSettings, loadSettings, saveSettings, type Settings} from './settings';
 
@@ -81,37 +79,22 @@ function DiffFile({file, viewType}: { file: FileData; viewType: 'split' | 'unifi
 
 function DiffSection({diffText, secondary}: { diffText: string; secondary: string }) {
   const [viewType, setViewType] = useState<'split' | 'unified'>('unified');
-  const [showSample, setShowSample] = useState(false);
-
-  const usingSample = diffText.trim() === '' && showSample;
-  const text = usingSample ? SAMPLE_DIFF : diffText;
-
   const files = useMemo<FileData[]>(() => {
-    if (text.trim() === '') return [];
+    if (diffText.trim() === '') return [];
     try {
-      return parseDiff(text, {nearbySequences: 'zip'});
+      return parseDiff(diffText, {nearbySequences: 'zip'});
     } catch {
       return [];
     }
-  }, [text, diffText, showSample]);
+  }, [diffText]);
 
   return (
     <div className="flex flex-col gap-2">
       <div className="flex items-center justify-between">
                 <span className="text-xs font-medium uppercase tracking-wide text-slate-400">
                     Diffs {files.length > 0 && `· ${files.length} file${files.length === 1 ? '' : 's'}`}
-                  {usingSample && ' · sample'}
                 </span>
         <div className="flex items-center gap-2">
-          {usingSample && (
-            <button
-              className={`${secondary} px-2 py-1 text-xs`}
-              onClick={() => setShowSample(false)}
-              type="button"
-            >
-              Hide sample
-            </button>
-          )}
           {(['unified', 'split'] as const).map((mode) => (
             <button
               aria-pressed={viewType === mode}
@@ -133,11 +116,6 @@ function DiffSection({diffText, secondary}: { diffText: string; secondary: strin
               ? 'File diffs appear here after Proceed.'
               : 'Response is not a unified diff.'}
           </p>
-          {diffText.trim() === '' && (
-            <button className={`${secondary} text-xs`} onClick={() => setShowSample(true)} type="button">
-              Load sample
-            </button>
-          )}
         </div>
       ) : (
         files.map((file, index) => (
@@ -272,7 +250,7 @@ export default function DesktopApp() {
       setOutput(returned);
     } catch (caught) {
       if (!controller.signal.aborted) {
-        setError(caught instanceof Error ? caught.message : 'The request failed.');
+        setError(errorMessage(caught, 'The request failed.'));
       }
     } finally {
       setBusy(false);
@@ -292,7 +270,7 @@ export default function DesktopApp() {
       setOutput(returned);
       setApplied(true);
     } catch (caught) {
-      setError(caught instanceof Error ? caught.message : 'Could not apply edits.');
+      setError(errorMessage(caught, 'Could not apply edits.'));
     } finally {
       setBusy(false);
     }
