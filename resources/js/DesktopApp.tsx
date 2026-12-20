@@ -1,7 +1,10 @@
 import {isTauri} from '@tauri-apps/api/core';
 import {getCurrentWebview} from '@tauri-apps/api/webview';
 import {ask, open} from '@tauri-apps/plugin-dialog';
-import {useEffect, useRef, useState} from 'react';
+import {useEffect, useMemo, useRef, useState} from 'react';
+import {Diff, Hunk, parseDiff, type FileData} from 'react-diff-view';
+import 'react-diff-view/style/index.css';
+import {SAMPLE_DIFF} from './sampleDiff';
 
 import {fetchLaravelVersion} from './api';
 import {previewEdits} from './edits';
@@ -25,6 +28,114 @@ function CopyButton({value, className}: { value: string; className: string }) {
     <button className={className} disabled={value === ''} onClick={copy} type="button">
       {status === 'copied' ? 'Copied' : status === 'failed' ? 'Copy failed' : 'Copy'}
     </button>
+  );
+}
+
+function countChanges(file: FileData) {
+  let added = 0;
+  let removed = 0;
+  for (const hunk of file.hunks) {
+    for (const change of hunk.changes) {
+      if (change.type === 'insert') added++;
+      else if (change.type === 'delete') removed++;
+    }
+  }
+  return {added, removed};
+}
+
+function DiffFile({file, viewType}: { file: FileData; viewType: 'split' | 'unified' }) {
+  const [open, setOpen] = useState(true);
+  const {added, removed} = countChanges(file);
+  const path = file.type === 'delete' ? file.oldPath : file.newPath;
+  const label = file.type === 'rename' ? `${file.oldPath} → ${file.newPath}` : path;
+
+  return (
+    <div className="overflow-hidden rounded-lg border border-slate-800 bg-slate-950/60">
+      <button
+        aria-expanded={open}
+        className="flex w-full items-center justify-between gap-3 bg-slate-900/80 px-3 py-2 text-left hover:bg-slate-800/80 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-cyan-300"
+        onClick={() => setOpen((previous) => !previous)}
+        type="button"
+      >
+        <span className="flex min-w-0 items-center gap-2">
+          <span className="text-xs text-slate-500">{open ? '▾' : '▸'}</span>
+          <span className="truncate font-mono text-xs text-slate-200">{label}</span>
+          <span className="rounded-full border border-slate-700 px-2 text-[10px] uppercase text-slate-400">
+            {file.type}
+          </span>
+        </span>
+        <span className="shrink-0 font-mono text-xs tabular-nums">
+          <span className="text-emerald-400">+{added}</span> <span className="text-rose-400">−{removed}</span>
+        </span>
+      </button>
+      {open && (
+        <div className="diff-dark overflow-x-auto">
+          <Diff diffType={file.type} hunks={file.hunks} viewType={viewType}>
+            {(hunks) => hunks.map((hunk) => <Hunk key={hunk.content} hunk={hunk} />)}
+          </Diff>
+        </div>
+      )}
+    </div>
+  );
+}
+
+function DiffSection({diffText, secondary}: { diffText: string; secondary: string }) {
+  const [viewType, setViewType] = useState<'split' | 'unified'>('unified');
+  const [showSample, setShowSample] = useState(false);
+
+  const usingSample = diffText.trim() === '' && showSample;
+  const text = usingSample ? SAMPLE_DIFF : diffText;
+
+  const files = useMemo<FileData[]>(() => {
+    if (text.trim() === '') return [];
+    try {
+      return parseDiff(text, {nearbySequences: 'zip'});
+    } catch {
+      return [];
+    }
+  }, [text]);
+
+  return (
+    <div className="flex flex-col gap-2">
+      <div className="flex items-center justify-between">
+        <span className="text-xs font-medium uppercase tracking-wide text-slate-400">
+          Diffs {files.length > 0 && `· ${files.length} file${files.length === 1 ? '' : 's'}`}
+          {usingSample && ' · sample'}
+        </span>
+        <div className="flex items-center gap-2">
+          {usingSample && (
+            <button className={`${secondary} px-2 py-1 text-xs`} onClick={() => setShowSample(false)} type="button">
+              Hide sample
+            </button>
+          )}
+          {(['unified', 'split'] as const).map((mode) => (
+            <button
+              aria-pressed={viewType === mode}
+              className={`${secondary} px-2 py-1 text-xs ${viewType === mode ? 'border-cyan-400 text-cyan-300' : ''}`}
+              key={mode}
+              onClick={() => setViewType(mode)}
+              type="button"
+            >
+              {mode === 'unified' ? 'Unified' : 'Split'}
+            </button>
+          ))}
+        </div>
+      </div>
+      {files.length === 0 ? (
+        <div className="flex flex-col items-center gap-3 rounded-lg border border-dashed border-slate-800 px-4 py-6 text-center text-sm text-slate-600">
+          <p>{diffText.trim() === '' ? 'File diffs appear here after Proceed.' : 'Result is not a unified diff.'}</p>
+          {diffText.trim() === '' && (
+            <button className={`${secondary} text-xs`} onClick={() => setShowSample(true)} type="button">
+              Load sample
+            </button>
+          )}
+        </div>
+      ) : (
+        files.map((file, index) => (
+          <DiffFile file={file} key={`${index}-${file.oldRevision}-${file.newRevision}`} viewType={viewType} />
+        ))
+      )}
+    </div>
   );
 }
 
@@ -364,6 +475,8 @@ export default function DesktopApp() {
             wrap="off"
           />
         </div>
+
+        <DiffSection diffText={output} secondary={secondary} />
       </section>
     </main>
   );

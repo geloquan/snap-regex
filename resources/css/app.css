@@ -6,3 +6,25 @@
   --font-sans: ui-sans-serif, system-ui, sans-serif, 'Apple Color Emoji', 'Segoe UI Emoji', 'Segoe UI Symbol',
   'Noto Color Emoji';
 }
+
+/* Dark theme overrides for react-diff-view */
+.diff-dark {
+  --diff-background-color: transparent;
+  --diff-text-color: #cbd5e1;
+  --diff-font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  --diff-selection-background-color: #164e63;
+  --diff-gutter-insert-background-color: rgba(16, 185, 129, 0.18);
+  --diff-gutter-insert-text-color: #6ee7b7;
+  --diff-gutter-delete-background-color: rgba(244, 63, 94, 0.18);
+  --diff-gutter-delete-text-color: #fda4af;
+  --diff-code-insert-background-color: rgba(16, 185, 129, 0.1);
+  --diff-code-insert-edit-background-color: rgba(16, 185, 129, 0.3);
+  --diff-code-delete-background-color: rgba(244, 63, 94, 0.1);
+  --diff-code-delete-edit-background-color: rgba(244, 63, 94, 0.3);
+  --diff-omit-gutter-line-color: #22d3ee;
+  font-size: 12px;
+}
+.diff-dark .diff-gutter,
+.diff-dark .diff-code {
+  line-height: 1.5;
+}
