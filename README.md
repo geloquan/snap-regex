@@ -1,6 +1,6 @@
 <div align="center">
 
-# EditBridge
+# Snap Regex
 
 **Paste a chatbot's response, pick a file or folder, and apply its changes. No per-edit copy-paste.**
 
@@ -24,7 +24,7 @@ When you ask a browser chatbot (ChatGPT, Claude, and others) to change a large f
 tedious part yourself. You have to tell it to answer in find/replace format, then copy each replacement one by one and
 paste it into the right place.
 
-EditBridge removes that step. Copy the chatbot's whole response, explanation included, and paste it into EditBridge.
+Snap Regex removes that step. Copy the chatbot's whole response, explanation included, and paste it into Snap Regex.
 Tell it which file or directory to change, review the diff, and apply.
 
 ## The Workflow
@@ -38,20 +38,20 @@ Tell it which file or directory to change, review the diff, and apply.
 5. Explicitly instruct it to answer in find/replace format.
 6. Copy and paste each edit individually.
 
-**With EditBridge**
+**With Snap Regex**
 
 1. Make large changes to a file.
 2. Copy the whole file.
 3. Paste it into a browser chatbot.
 4. The chatbot responds.
 5. Copy the response, including its explanation.
-6. Open EditBridge.
+6. Open Snap Regex.
 7. Paste the response into **LLM response**.
 8. Enter the target in **What dir/file?**.
 9. Click **Proceed**.
 10. Review the diffs.
 11. Click **Apply**.
-12. EditBridge updates the files.
+12. Snap Regex updates the files.
 
 ```mermaid
 flowchart LR
@@ -72,7 +72,7 @@ flowchart LR
 
 ## Features
 
-- **Paste the whole response**: explanation and edits together. EditBridge pulls out the edits and ignores the prose.
+- **Paste the whole response**: explanation and edits together. Snap Regex pulls out the edits and ignores the prose.
 - **File or directory target**: apply edits to one file, or traverse a directory and apply them across it.
 - **Diff preview**: see every change before it is written.
 - **One-click apply**: all edits are written in one action, not one paste at a time.
@@ -93,7 +93,7 @@ flowchart LR
 
 ## How It Works
 
-EditBridge is two pieces that work together:
+Snap Regex is two pieces that work together:
 
 - **Laravel Rust API**: serves stateless JSON endpoints under `/api`; the desktop frontend communicates with it over
   HTTP.
