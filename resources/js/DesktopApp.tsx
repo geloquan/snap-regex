@@ -11,6 +11,8 @@ import {defaultSettings, loadSettings, saveSettings, type Settings} from './sett
 
 type ApiStatus = { state: 'loading' } | { state: 'ready'; version: string } | { state: 'error'; message: string };
 
+const label = 'text-[13px] font-medium text-stone-400';
+
 function CopyButton({value, className}: { value: string; className: string }) {
   const [status, setStatus] = useState<'idle' | 'copied' | 'failed'>('idle');
 
@@ -48,17 +50,17 @@ function DiffFile({file, viewType}: { file: FileData; viewType: 'split' | 'unifi
   const label = file.type === 'rename' ? `${file.oldPath} → ${file.newPath}` : path;
 
   return (
-    <div className="overflow-hidden rounded-lg border border-slate-800 bg-slate-950/60">
+    <div className="overflow-hidden rounded border border-stone-800">
       <button
         aria-expanded={open}
-        className="flex w-full items-center justify-between gap-3 bg-slate-900/80 px-3 py-2 text-left hover:bg-slate-800/80 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-cyan-300"
+        className="flex w-full items-center justify-between gap-3 border-b border-stone-800 bg-stone-900 px-3 py-2 text-left hover:bg-stone-800/70 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-orange-400"
         onClick={() => setOpen((previous) => !previous)}
         type="button"
       >
                 <span className="flex min-w-0 items-center gap-2">
-                    <span className="text-xs text-slate-500">{open ? '▾' : '▸'}</span>
-                    <span className="truncate font-mono text-xs text-slate-200">{label}</span>
-                    <span className="rounded-full border border-slate-700 px-2 text-[10px] uppercase text-slate-400">
+                    <span className="text-xs text-stone-500">{open ? '▾' : '▸'}</span>
+                    <span className="truncate font-mono text-xs text-stone-200">{label}</span>
+                    <span className="font-mono text-[11px] text-stone-500">
                         {file.type}
                     </span>
                 </span>
@@ -91,14 +93,14 @@ function DiffSection({diffText, secondary}: { diffText: string; secondary: strin
   return (
     <div className="flex flex-col gap-2">
       <div className="flex items-center justify-between">
-                <span className="text-xs font-medium uppercase tracking-wide text-slate-400">
+                <span className={label}>
                     Diffs {files.length > 0 && `· ${files.length} file${files.length === 1 ? '' : 's'}`}
                 </span>
         <div className="flex items-center gap-2">
           {(['unified', 'split'] as const).map((mode) => (
             <button
               aria-pressed={viewType === mode}
-              className={`${secondary} px-2 py-1 text-xs ${viewType === mode ? 'border-cyan-400 text-cyan-300' : ''}`}
+              className={`${secondary} px-2 py-1 text-xs ${viewType === mode ? 'border-orange-500 text-orange-400' : ''}`}
               key={mode}
               onClick={() => setViewType(mode)}
               type="button"
@@ -110,7 +112,7 @@ function DiffSection({diffText, secondary}: { diffText: string; secondary: strin
       </div>
       {files.length === 0 ? (
         <div
-          className="flex flex-col items-center gap-3 rounded-lg border border-dashed border-slate-800 px-4 py-6 text-center text-sm text-slate-600">
+          className="rounded border border-dashed border-stone-800 px-4 py-5 text-left text-sm text-stone-500">
           <p>
             {diffText.trim() === ''
               ? 'File diffs appear here after Proceed.'
@@ -303,29 +305,29 @@ export default function DesktopApp() {
   }, [attempt]);
 
   const field =
-    'rounded-lg border border-slate-800 bg-slate-950/60 text-slate-100 placeholder:text-slate-600 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-cyan-300';
+    'rounded border border-stone-800 bg-stone-950 text-stone-100 placeholder:text-stone-600 focus-visible:border-stone-600 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-orange-400';
   const secondary =
-    'rounded-lg border border-slate-700 px-3 py-2 text-sm text-slate-200 transition hover:bg-slate-800 disabled:cursor-not-allowed disabled:opacity-40 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-cyan-300';
+    'rounded border border-stone-700 px-3 py-2 text-sm text-stone-200 hover:bg-stone-800 disabled:cursor-not-allowed disabled:opacity-40 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-orange-400';
   const lines = settings.text === '' ? 0 : settings.text.split('\n').length;
 
   return (
-    <main className="relative flex min-h-screen flex-col bg-slate-950 px-6 py-6 text-slate-100">
+    <main className="relative flex min-h-screen flex-col bg-stone-950 px-6 py-6 text-stone-200">
       {dragging && (
         <div
-          className="pointer-events-none absolute inset-4 z-10 flex items-center justify-center rounded-2xl border-2 border-dashed border-cyan-400 bg-slate-950/80 text-sm font-medium text-cyan-300">
+          className="pointer-events-none absolute inset-4 z-10 flex items-center justify-center rounded border border-dashed border-orange-500 bg-stone-950/90 text-sm text-orange-300">
           Drop to set the target path
         </div>
       )}
       <section className="mx-auto flex w-full max-w-4xl flex-1 flex-col gap-4">
-        <header className="flex items-center justify-between gap-4">
+        <header className="flex items-center justify-between gap-4 border-b border-stone-800 pb-4">
           <div className="flex items-center gap-3">
-            <h1 className="text-sm font-semibold uppercase tracking-[0.2em] text-cyan-400">Snap Regex</h1>
-            <span className="rounded-full border border-slate-700 px-3 py-1 text-xs text-slate-300">
+            <h1 className="font-mono text-sm font-medium text-stone-100">Snap Regex</h1>
+            <span className="font-mono text-xs text-stone-500">
                             {desktop ? 'Tauri desktop' : 'Web preview'}
                         </span>
           </div>
 
-          <div className="flex items-center gap-2 text-xs text-slate-400" role="status" aria-live="polite">
+          <div className="flex items-center gap-2 text-xs text-stone-400" role="status" aria-live="polite">
                         <span
                           className={`h-2 w-2 rounded-full ${
                             apiStatus.state === 'ready'
@@ -341,7 +343,7 @@ export default function DesktopApp() {
             {apiStatus.state === 'error' && apiStatus.message}
             {apiStatus.state === 'error' && (
               <button
-                className="text-cyan-400 underline-offset-2 hover:underline"
+                className="text-orange-400 underline underline-offset-2 hover:text-orange-300"
                 onClick={() => setAttempt((previous) => previous + 1)}
                 type="button"
               >
@@ -353,7 +355,7 @@ export default function DesktopApp() {
 
         {desktop && settings.fsAccess !== 'granted' && (
           <div
-            className="flex items-center justify-between gap-4 rounded-lg border border-amber-500/40 bg-amber-500/10 px-4 py-3 text-sm text-amber-200">
+            className="flex items-center justify-between gap-4 rounded border border-stone-800 border-l-2 border-l-orange-500 bg-stone-900 px-4 py-3 text-sm text-stone-300">
                         <span>
                             {settings.fsAccess === 'denied'
                               ? 'File access is off. Allow it to browse for files and folders.'
@@ -368,7 +370,7 @@ export default function DesktopApp() {
         <div className="flex flex-col gap-2">
           <div className="flex items-center justify-between">
             <label
-              className="text-xs font-medium uppercase tracking-wide text-slate-400"
+              className={label}
               htmlFor="pre-prompt"
             >
               Pre-prompt
@@ -389,7 +391,7 @@ export default function DesktopApp() {
           {showPrePrompt && (
             <textarea
               id="pre-prompt"
-              className={`${field} h-32 resize-y overflow-auto bg-slate-900/60 p-3 font-mono text-xs leading-relaxed text-slate-300`}
+              className={`${field} h-32 resize-y overflow-auto bg-stone-900 p-3 font-mono text-xs leading-relaxed text-stone-400`}
               readOnly
               value={PRE_PROMPT}
             />
@@ -397,7 +399,7 @@ export default function DesktopApp() {
         </div>
 
         <div className="flex flex-col gap-2">
-          <label className="text-xs font-medium uppercase tracking-wide text-slate-400" htmlFor="target">
+          <label className={label} htmlFor="target">
             What dir/file?
           </label>
           <div className="flex gap-2">
@@ -436,10 +438,10 @@ export default function DesktopApp() {
 
         <div className="flex min-h-0 flex-1 flex-col gap-2">
           <div className="flex items-baseline justify-between">
-            <label className="text-xs font-medium uppercase tracking-wide text-slate-400" htmlFor="text">
+            <label className={label} htmlFor="text">
               Code or LLM response
             </label>
-            <span className="font-mono text-xs tabular-nums text-slate-500">
+            <span className="font-mono text-xs tabular-nums text-stone-500">
                             {lines} lines · {settings.text.length} chars
                         </span>
           </div>
@@ -473,7 +475,7 @@ export default function DesktopApp() {
               Clear
             </button>
             <button
-              className="rounded-lg bg-cyan-400 px-4 py-2 text-sm font-semibold text-slate-950 transition hover:bg-cyan-300 disabled:cursor-not-allowed disabled:opacity-40 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-cyan-300"
+              className="rounded bg-orange-500 px-4 py-2 text-sm font-medium text-stone-950 hover:bg-orange-400 disabled:cursor-not-allowed disabled:opacity-40 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-orange-300"
               disabled={!canProceed}
               onClick={() => void proceed()}
               type="button"
@@ -486,14 +488,14 @@ export default function DesktopApp() {
         <DiffSection diffText={output} secondary={secondary}/>
         {parsedEdits.length > 0 && (
           <div
-            className="flex items-center justify-between rounded-lg border border-slate-800 bg-slate-900/60 px-4 py-3">
-                        <span className="text-sm text-slate-300">
+            className="flex items-center justify-between rounded border border-stone-800 bg-stone-900 px-4 py-3">
+                        <span className="text-sm text-stone-300">
                             {applied
                               ? `Applied ${parsedEdits.length} edit${parsedEdits.length === 1 ? '' : 's'}.`
                               : `${parsedEdits.length} edit${parsedEdits.length === 1 ? '' : 's'} ready.`}
                         </span>
             <button
-              className="rounded-lg bg-emerald-400 px-4 py-2 text-sm font-semibold text-slate-950 transition hover:bg-emerald-300 disabled:cursor-not-allowed disabled:opacity-40"
+              className="rounded bg-stone-100 px-4 py-2 text-sm font-medium text-stone-950 hover:bg-white disabled:cursor-not-allowed disabled:opacity-40 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-orange-400"
               disabled={busy || applied || !canBrowse}
               onClick={() => void applyAll()}
               type="button"
