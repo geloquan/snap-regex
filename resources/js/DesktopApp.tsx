@@ -17,6 +17,44 @@ const label = 'text-[13px] font-medium text-stone-400';
 const repositoryUrl = 'https://github.com/geloquan/snap-regex';
 const licenseUrl = `${repositoryUrl}/blob/main/LICENSE.md`;
 
+type FeedbackIconKind = 'copy' | 'paste' | 'success' | 'failed';
+
+function FeedbackIcon({kind, className = 'h-4 w-4'}: { kind: FeedbackIconKind; className?: string }) {
+  return (
+    <svg
+      aria-hidden="true"
+      className={`shrink-0 ${className}`}
+      fill="none"
+      stroke="currentColor"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      strokeWidth="2"
+      viewBox="0 0 24 24"
+    >
+      {kind === 'success' && <path d="M20 6 9 17l-5-5"/>}
+      {kind === 'failed' && <path d="M18 6 6 18M6 6l12 12"/>}
+      {kind === 'copy' && (
+        <>
+          <rect height="13" rx="2" width="13" x="9" y="9"/>
+          <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/>
+        </>
+      )}
+      {kind === 'paste' && (
+        <>
+          <rect height="4" rx="1" width="8" x="8" y="2"/>
+          <path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2"/>
+        </>
+      )}
+    </svg>
+  );
+}
+
+function feedbackClass(status: 'idle' | 'copied' | 'pasted' | 'failed') {
+  if (status === 'copied' || status === 'pasted') return '!border-emerald-500 !text-emerald-400 snap-pop';
+  if (status === 'failed') return '!border-rose-500 !text-rose-400 snap-shake';
+  return '';
+}
+
 function openExternalUrl(url: string, desktop: boolean) {
   if (desktop) {
     void openUrl(url).catch((error: unknown) => {
@@ -27,7 +65,15 @@ function openExternalUrl(url: string, desktop: boolean) {
   }
 }
 
-function CopyButton({value, className}: { value: string; className: string }) {
+function CopyButton({
+                      value,
+                      className,
+                      label: idleLabel = 'Copy',
+                    }: {
+  value: string;
+  className: string;
+  label?: string;
+}) {
   const [status, setStatus] = useState<'idle' | 'copied' | 'failed'>('idle');
 
   const copy = () => {
@@ -39,8 +85,18 @@ function CopyButton({value, className}: { value: string; className: string }) {
   };
 
   return (
-    <button className={className} disabled={value === ''} onClick={copy} type="button">
-      {status === 'copied' ? 'Copied' : status === 'failed' ? 'Copy failed' : 'Copy'}
+    <button
+      aria-live="polite"
+      className={`${className} inline-flex items-center justify-center gap-1.5 transition-colors ${feedbackClass(status)}`}
+      disabled={value === ''}
+      onClick={copy}
+      type="button"
+    >
+      <FeedbackIcon
+        className="h-3.5 w-3.5"
+        kind={status === 'copied' ? 'success' : status === 'failed' ? 'failed' : 'copy'}
+      />
+      {status === 'copied' ? 'Copied' : status === 'failed' ? 'Copy failed' : idleLabel}
     </button>
   );
 }
@@ -48,25 +104,35 @@ function CopyButton({value, className}: { value: string; className: string }) {
 function DisplayModeSelect({
                              mode,
                              onChange,
-                             className,
                            }: {
   mode: Settings['displayMode'];
   onChange: (mode: Settings['displayMode']) => void;
-  className: string;
 }) {
   return (
-    <label className="flex items-center gap-2 text-xs text-stone-500">
+    <label className="relative inline-flex items-center">
       <span className="sr-only">Display mode</span>
       <select
         aria-label="Display mode"
-        className={`${className} px-2 py-1 text-xs`}
+        className="cursor-pointer appearance-none rounded border border-stone-700 bg-stone-950 py-1.5 pl-3 pr-8 text-xs text-stone-200 hover:bg-stone-800 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-orange-400"
         onChange={(event) => onChange(event.target.value as Settings['displayMode'])}
         value={mode}
       >
-        <option value="full">Full</option>
-        <option value="pocket">Pocket</option>
-        <option value="brutal">Brutal</option>
+        <option className="bg-stone-950 text-stone-200" value="full">Full</option>
+        <option className="bg-stone-950 text-stone-200" value="pocket">Pocket</option>
+        <option className="bg-stone-950 text-stone-200" value="brutal">Brutal</option>
       </select>
+      <svg
+        aria-hidden="true"
+        className="pointer-events-none absolute right-2.5 h-3 w-3 text-stone-500"
+        fill="none"
+        stroke="currentColor"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+        strokeWidth="2"
+        viewBox="0 0 24 24"
+      >
+        <path d="m6 9 6 6 6-6"/>
+      </svg>
     </label>
   );
 }
@@ -455,6 +521,13 @@ export default function DesktopApp() {
         brutal ? 'px-4 py-4' : 'px-6 py-6'
       }`}
     >
+      <style>{`
+        @keyframes snap-pop { 0% { transform: scale(1); } 40% { transform: scale(1.05); } 100% { transform: scale(1); } }
+        @keyframes snap-shake { 0%, 100% { transform: translateX(0); } 20%, 60% { transform: translateX(-4px); } 40%, 80% { transform: translateX(4px); } }
+        .snap-pop { animation: snap-pop 220ms ease-out; }
+        .snap-shake { animation: snap-shake 300ms ease-in-out; }
+        @media (prefers-reduced-motion: reduce) { .snap-pop, .snap-shake { animation: none; } }
+      `}</style>
       {dragging && (
         <div
           className="pointer-events-none absolute inset-4 z-10 flex items-center justify-center rounded border border-dashed border-orange-500 bg-stone-950/90 text-sm text-orange-300">
@@ -483,12 +556,34 @@ export default function DesktopApp() {
           </div>
 
           <div className="flex items-center gap-2">
-            {!pocket && (
-              <DisplayModeSelect
-                className={secondary}
-                mode={settings.displayMode}
-                onChange={(displayMode) => update({displayMode})}
-              />
+            <DisplayModeSelect
+              mode={settings.displayMode}
+              onChange={(displayMode) => update({displayMode})}
+            />
+            {brutal && (
+              <button
+                aria-label="Always on top"
+                aria-pressed={settings.alwaysOnTop}
+                className={`${secondary} !px-2 !py-1.5 ${settings.alwaysOnTop ? 'border-orange-500 text-orange-400' : ''}`}
+                onClick={() => update({alwaysOnTop: !settings.alwaysOnTop})}
+                title={settings.alwaysOnTop ? 'Always on top: on' : 'Always on top: off'}
+                type="button"
+              >
+                <svg
+                  aria-hidden="true"
+                  className="h-4 w-4"
+                  fill={settings.alwaysOnTop ? 'currentColor' : 'none'}
+                  stroke="currentColor"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                  strokeWidth="2"
+                  viewBox="0 0 24 24"
+                >
+                  <path d="M12 17v5"/>
+                  <path
+                    d="M9 10.76a2 2 0 0 1-1.11 1.79l-1.78.9A2 2 0 0 0 5 15.24V16a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-.76a2 2 0 0 0-1.11-1.79l-1.78-.9A2 2 0 0 1 15 10.76V7a1 1 0 0 1 1-1 2 2 0 0 0 0-4H8a2 2 0 0 0 0 4 1 1 0 0 1 1 1z"/>
+                </svg>
+              </button>
             )}
             {!pocket && (
               <div
@@ -522,28 +617,6 @@ export default function DesktopApp() {
             )}
           </div>
         </header>
-
-        {pocket && (
-          <div className="flex justify-end">
-            <div className="flex items-center gap-2">
-              <DisplayModeSelect
-                className={secondary}
-                mode={settings.displayMode}
-                onChange={(displayMode) => update({displayMode})}
-              />
-              {brutal && (
-                <button
-                  aria-pressed={settings.alwaysOnTop}
-                  className={`${secondary} ${settings.alwaysOnTop ? 'border-orange-500 text-orange-400' : ''}`}
-                  onClick={() => update({alwaysOnTop: !settings.alwaysOnTop})}
-                  type="button"
-                >
-                  {settings.alwaysOnTop ? 'Always on top' : 'Stay on top'}
-                </button>
-              )}
-            </div>
-          </div>
-        )}
 
         {!pocket && showTechStack && (
           <aside
@@ -654,6 +727,14 @@ export default function DesktopApp() {
           </div>
         )}
 
+        {brutal && (
+          <CopyButton
+            className={`${secondary} flex min-h-10 w-full items-center justify-center`}
+            label="Copy pre-prompt"
+            value={PRE_PROMPT}
+          />
+        )}
+
         <div className="flex flex-col gap-2">
           <label className={label} htmlFor="target">
             What dir/file?
@@ -709,11 +790,21 @@ export default function DesktopApp() {
           </div>
           {brutal ? (
             <button
-              className={`${secondary} flex min-h-12 items-center justify-center`}
+              aria-live="polite"
+              className={`${secondary} flex min-h-12 items-center justify-center gap-2 transition-colors ${feedbackClass(pasteStatus)}`}
               onClick={() => void pasteResponse()}
               type="button"
             >
-              {pasteStatus === 'pasted' ? 'Pasted' : pasteStatus === 'failed' ? 'Paste failed' : 'Paste'}
+              <FeedbackIcon
+                kind={pasteStatus === 'pasted' ? 'success' : pasteStatus === 'failed' ? 'failed' : 'paste'}
+              />
+              {pasteStatus === 'pasted'
+                ? `Pasted · ${lines} line${lines === 1 ? '' : 's'}`
+                : pasteStatus === 'failed'
+                  ? 'Paste failed'
+                  : settings.text === ''
+                    ? 'Paste'
+                    : `Paste again · ${lines} line${lines === 1 ? '' : 's'}`}
             </button>
           ) : (
             <textarea
