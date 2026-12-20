@@ -3,5 +3,11 @@
   "identifier": "default",
   "description": "Default permissions for the Snap Regex desktop window.",
   "windows": ["main"],
-  "permissions": ["core:default", "dialog:default", "opener:default", "store:default"]
+  "permissions": [
+    "core:default",
+    "core:window:allow-set-min-size",
+    "dialog:default",
+    "opener:default",
+    "store:default"
+  ]
 }

@@ -1,43 +1,55 @@
-import {isTauri} from '@tauri-apps/api/core';
+import { isTauri } from '@tauri-apps/api/core';
 
 export type Settings = {
-  fsAccess: 'unknown' | 'granted' | 'denied';
-  target: string;
-  text: string;
+    fsAccess: 'unknown' | 'granted' | 'denied';
+    target: string;
+    text: string;
+    displayMode: 'full' | 'pocket' | 'brutal';
 };
 
-export const defaultSettings: Settings = {fsAccess: 'unknown', target: '', text: ''};
+export const defaultSettings: Settings = {
+    fsAccess: 'unknown',
+    target: '',
+    text: '',
+    displayMode: 'full',
+};
 
 const WEB_KEY = 'snap-regex.settings';
 
 let storePromise: Promise<import('@tauri-apps/plugin-store').Store> | null = null;
 
 function tauriStore() {
-  storePromise ??= import('@tauri-apps/plugin-store').then(({load}) =>
-    load('settings.json', {autoSave: true, defaults: {}}),
-  );
-  return storePromise;
+    storePromise ??= import('@tauri-apps/plugin-store').then(({ load }) =>
+        load('settings.json', { autoSave: true, defaults: {} }),
+    );
+    return storePromise;
 }
 
 export async function loadSettings(): Promise<Settings> {
-  try {
-    if (isTauri()) {
-      const store = await tauriStore();
-      const saved = await store.get<Partial<Settings>>('settings');
-      return {...defaultSettings, ...saved};
+    try {
+        if (isTauri()) {
+            const store = await tauriStore();
+            const saved = await store.get<Partial<Settings>>('settings');
+            return normalizeSettings(saved ?? {});
+        }
+        const raw = localStorage.getItem(WEB_KEY);
+        return normalizeSettings(raw ? (JSON.parse(raw) as Partial<Settings>) : {});
+    } catch {
+        return defaultSettings;
     }
-    const raw = localStorage.getItem(WEB_KEY);
-    return {...defaultSettings, ...(raw ? (JSON.parse(raw) as Partial<Settings>) : {})};
-  } catch {
-    return defaultSettings;
-  }
+}
+
+function normalizeSettings(saved: Partial<Settings>): Settings {
+    const displayMode = saved.displayMode === 'pocket' || saved.displayMode === 'brutal' ? saved.displayMode : 'full';
+
+    return { ...defaultSettings, ...saved, displayMode };
 }
 
 export async function saveSettings(settings: Settings): Promise<void> {
-  if (isTauri()) {
-    const store = await tauriStore();
-    await store.set('settings', settings);
-    return;
-  }
-  localStorage.setItem(WEB_KEY, JSON.stringify(settings));
+    if (isTauri()) {
+        const store = await tauriStore();
+        await store.set('settings', settings);
+        return;
+    }
+    localStorage.setItem(WEB_KEY, JSON.stringify(settings));
 }
