@@ -123,7 +123,7 @@ function DiffSection({diffText, secondary}: { diffText: string; secondary: strin
       </div>
       {files.length === 0 ? (
         <div className="flex flex-col items-center gap-3 rounded-lg border border-dashed border-slate-800 px-4 py-6 text-center text-sm text-slate-600">
-          <p>{diffText.trim() === '' ? 'File diffs appear here after Proceed.' : 'Result is not a unified diff.'}</p>
+          <p>{diffText.trim() === '' ? 'File diffs appear here after Proceed.' : 'Response is not a unified diff.'}</p>
           {diffText.trim() === '' && (
             <button className={`${secondary} text-xs`} onClick={() => setShowSample(true)} type="button">
               Load sample
@@ -146,7 +146,6 @@ export default function DesktopApp() {
   const [loaded, setLoaded] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [result, setResult] = useState<string | null>(null);
   const [dragging, setDragging] = useState(false);
   const [output, setOutput] = useState('');
   const [showPrePrompt, setShowPrePrompt] = useState(false);
@@ -212,7 +211,6 @@ export default function DesktopApp() {
             return;
           }
           setError(null);
-          setResult(null);
           setOutput('');
           update({target: payload.paths[0]});
         }
@@ -235,7 +233,6 @@ export default function DesktopApp() {
       const picked = await open({directory, multiple: false});
       if (typeof picked === 'string') {
         update({target: picked});
-        setResult(null);
         setOutput('');
       }
     } catch (caught) {
@@ -251,14 +248,12 @@ export default function DesktopApp() {
 
     setBusy(true);
     setError(null);
-    setResult(null);
     setOutput('');
     try {
-      const {files, output: returned} = await previewEdits(
+      const {output: returned} = await previewEdits(
         {target: settings.target.trim(), text: settings.text},
         controller.signal,
       );
-      setResult(`Preview ready · ${files} file${files === 1 ? '' : 's'} affected`);
       setOutput(returned);
     } catch (caught) {
       if (!controller.signal.aborted) {
@@ -272,7 +267,6 @@ export default function DesktopApp() {
   const clearText = () => {
     update({text: ''});
     setError(null);
-    setResult(null);
     setOutput('');
   };
 
@@ -442,7 +436,6 @@ export default function DesktopApp() {
         <div className="flex items-center justify-between gap-4">
           <p className="min-w-0 truncate text-sm" role="status" aria-live="polite">
             {error && <span className="text-rose-400">{error}</span>}
-            {!error && result && <span className="text-emerald-400">{result}</span>}
           </p>
           <div className="flex shrink-0 items-center gap-2">
             <button className={secondary} disabled={settings.text === ''} onClick={clearText} type="button">
@@ -457,23 +450,6 @@ export default function DesktopApp() {
               {busy ? 'Working…' : 'Proceed (Ctrl+Enter)'}
             </button>
           </div>
-        </div>
-
-        <div className="flex flex-col gap-2">
-          <div className="flex items-center justify-between">
-            <label className="text-xs font-medium uppercase tracking-wide text-slate-400" htmlFor="output">
-              Result
-            </label>
-            <CopyButton className={`${secondary} px-2 py-1 text-xs`} value={output} />
-          </div>
-          <textarea
-            id="output"
-            className={`${field} h-48 resize-y overflow-auto whitespace-pre bg-slate-900/60 p-4 font-mono text-sm leading-relaxed text-slate-300`}
-            placeholder="The return value of Proceed appears here."
-            readOnly
-            value={output}
-            wrap="off"
-          />
         </div>
 
         <DiffSection diffText={output} secondary={secondary} />
