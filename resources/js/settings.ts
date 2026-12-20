@@ -1,0 +1,43 @@
+import {isTauri} from '@tauri-apps/api/core';
+
+export type Settings = {
+  fsAccess: 'unknown' | 'granted' | 'denied';
+  target: string;
+  text: string;
+};
+
+export const defaultSettings: Settings = {fsAccess: 'unknown', target: '', text: ''};
+
+const WEB_KEY = 'snap-regex.settings';
+
+let storePromise: Promise<import('@tauri-apps/plugin-store').Store> | null = null;
+
+function tauriStore() {
+  storePromise ??= import('@tauri-apps/plugin-store').then(({load}) =>
+    load('settings.json', {autoSave: true, defaults: {}}),
+  );
+  return storePromise;
+}
+
+export async function loadSettings(): Promise<Settings> {
+  try {
+    if (isTauri()) {
+      const store = await tauriStore();
+      const saved = await store.get<Partial<Settings>>('settings');
+      return {...defaultSettings, ...saved};
+    }
+    const raw = localStorage.getItem(WEB_KEY);
+    return {...defaultSettings, ...(raw ? (JSON.parse(raw) as Partial<Settings>) : {})};
+  } catch {
+    return defaultSettings;
+  }
+}
+
+export async function saveSettings(settings: Settings): Promise<void> {
+  if (isTauri()) {
+    const store = await tauriStore();
+    await store.set('settings', settings);
+    return;
+  }
+  localStorage.setItem(WEB_KEY, JSON.stringify(settings));
+}

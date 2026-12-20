@@ -1,13 +1,128 @@
 import {isTauri} from '@tauri-apps/api/core';
-import {useEffect, useState} from 'react';
+import {getCurrentWebview} from '@tauri-apps/api/webview';
+import {ask, open} from '@tauri-apps/plugin-dialog';
+import {useEffect, useRef, useState} from 'react';
 
 import {fetchLaravelVersion} from './api';
+import {previewEdits} from './edits';
+import {defaultSettings, loadSettings, saveSettings, type Settings} from './settings';
 
 type ApiStatus = { state: 'loading' } | { state: 'ready'; version: string } | { state: 'error'; message: string };
 
 export default function DesktopApp() {
   const [apiStatus, setApiStatus] = useState<ApiStatus>({state: 'loading'});
   const [attempt, setAttempt] = useState(0);
+  const [settings, setSettings] = useState<Settings>(defaultSettings);
+  const [loaded, setLoaded] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [result, setResult] = useState<string | null>(null);
+  const [dragging, setDragging] = useState(false);
+  const jobController = useRef<AbortController | null>(null);
+
+  const desktop = isTauri();
+  const canBrowse = desktop && settings.fsAccess === 'granted';
+  const canProceed = !busy && settings.target.trim() !== '' && settings.text.trim() !== '';
+
+  const update = (patch: Partial<Settings>) => setSettings((previous) => ({...previous, ...patch}));
+
+  const requestAccess = async () => {
+    const granted = await ask(
+      'Snap Regex needs to read and write files in the files and folders you choose so it can apply edits. Allow file system access?',
+      {title: 'File access', kind: 'info', okLabel: 'Allow', cancelLabel: 'Not now'},
+    );
+    update({fsAccess: granted ? 'granted' : 'denied'});
+  };
+
+  useEffect(() => {
+    void loadSettings().then((saved) => {
+      setSettings(saved);
+      setLoaded(true);
+    });
+  }, []);
+
+  useEffect(() => {
+    if (loaded && desktop && settings.fsAccess === 'unknown') {
+      void requestAccess();
+    }
+  }, [loaded]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  useEffect(() => {
+    if (!loaded) return;
+    const timer = window.setTimeout(() => void saveSettings(settings), 400);
+    return () => window.clearTimeout(timer);
+  }, [loaded, settings]);
+
+  useEffect(() => {
+    if (!canBrowse) return;
+    let cancelled = false;
+    let unlisten: (() => void) | undefined;
+
+    void getCurrentWebview()
+      .onDragDropEvent((event) => {
+        const payload = event.payload;
+        if (payload.type === 'enter' || payload.type === 'over') {
+          setDragging(true);
+        } else if (payload.type === 'leave') {
+          setDragging(false);
+        } else if (payload.type === 'drop') {
+          setDragging(false);
+          if (payload.paths.length !== 1) {
+            setError('Drop one file or folder at a time.');
+            return;
+          }
+          setError(null);
+          update({target: payload.paths[0]});
+        }
+      })
+      .then((stop) => {
+        if (cancelled) stop();
+        else unlisten = stop;
+      });
+
+    return () => {
+      cancelled = true;
+      unlisten?.();
+      setDragging(false);
+    };
+  }, [canBrowse]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const browse = async (directory: boolean) => {
+    setError(null);
+    try {
+      const picked = await open({directory, multiple: false});
+      if (typeof picked === 'string') update({target: picked});
+    } catch (caught) {
+      setError(caught instanceof Error ? caught.message : 'Could not open the file picker.');
+    }
+  };
+
+  const proceed = async () => {
+    if (!canProceed) return;
+    jobController.current?.abort();
+    const controller = new AbortController();
+    jobController.current = controller;
+
+    setBusy(true);
+    setError(null);
+    setResult(null);
+    try {
+      const {files} = await previewEdits({target: settings.target.trim(), text: settings.text}, controller.signal);
+      setResult(`Preview ready · ${files} file${files === 1 ? '' : 's'} affected`);
+    } catch (caught) {
+      if (!controller.signal.aborted) {
+        setError(caught instanceof Error ? caught.message : 'The request failed.');
+      }
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const clearText = () => {
+    update({text: ''});
+    setError(null);
+    setResult(null);
+  };
 
   useEffect(() => {
     const controller = new AbortController();
@@ -27,25 +142,31 @@ export default function DesktopApp() {
     return () => controller.abort();
   }, [attempt]);
 
-  return (
-    <main className="flex min-h-screen items-center justify-center bg-slate-950 px-6 py-12 text-slate-100">
-      <section
-        className="w-full max-w-2xl rounded-2xl border border-slate-800 bg-slate-900 p-8 shadow-2xl shadow-black/30 sm:p-10">
-        <div className="mb-10 flex items-center justify-between gap-4">
-          <div>
-            <p className="text-sm font-semibold uppercase tracking-[0.2em] text-cyan-400">Snap Regex</p>
-            <h1 className="mt-3 text-3xl font-semibold tracking-tight">Desktop workspace</h1>
-          </div>
-          <span className="rounded-full border border-slate-700 px-3 py-1 text-xs text-slate-300">
-                        {isTauri() ? 'Tauri desktop' : 'Web preview'}
-                    </span>
-        </div>
+  const field =
+    'rounded-lg border border-slate-800 bg-slate-950/60 text-slate-100 placeholder:text-slate-600 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-cyan-300';
+  const secondary =
+    'rounded-lg border border-slate-700 px-3 py-2 text-sm text-slate-200 transition hover:bg-slate-800 disabled:cursor-not-allowed disabled:opacity-40 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-cyan-300';
+  const lines = settings.text === '' ? 0 : settings.text.split('\n').length;
 
-        <div className="rounded-xl border border-slate-800 bg-slate-950/60 p-5">
-          <div className="flex items-center justify-between gap-4">
-            <h2 className="font-medium">Laravel Rust API</h2>
+  return (
+    <main className="relative flex min-h-screen flex-col bg-slate-950 px-6 py-6 text-slate-100">
+      {dragging && (
+        <div className="pointer-events-none absolute inset-4 z-10 flex items-center justify-center rounded-2xl border-2 border-dashed border-cyan-400 bg-slate-950/80 text-sm font-medium text-cyan-300">
+          Drop to set the target path
+        </div>
+      )}
+      <section className="mx-auto flex w-full max-w-4xl flex-1 flex-col gap-4">
+        <header className="flex items-center justify-between gap-4">
+          <div className="flex items-center gap-3">
+            <h1 className="text-sm font-semibold uppercase tracking-[0.2em] text-cyan-400">Snap Regex</h1>
+            <span className="rounded-full border border-slate-700 px-3 py-1 text-xs text-slate-300">
+              {desktop ? 'Tauri desktop' : 'Web preview'}
+            </span>
+          </div>
+
+          <div className="flex items-center gap-2 text-xs text-slate-400" role="status" aria-live="polite">
             <span
-              className={`h-2.5 w-2.5 rounded-full ${
+              className={`h-2 w-2 rounded-full ${
                 apiStatus.state === 'ready'
                   ? 'bg-emerald-400'
                   : apiStatus.state === 'error'
@@ -54,24 +175,102 @@ export default function DesktopApp() {
               }`}
               aria-label={`API ${apiStatus.state}`}
             />
-          </div>
-
-          <p className="mt-3 text-sm text-slate-400" role="status" aria-live="polite">
-            {apiStatus.state === 'loading' && 'Connecting to the API…'}
-            {apiStatus.state === 'ready' && `Connected · Laravel ${apiStatus.version}`}
+            {apiStatus.state === 'loading' && 'Connecting…'}
+            {apiStatus.state === 'ready' && `Laravel ${apiStatus.version}`}
             {apiStatus.state === 'error' && apiStatus.message}
-          </p>
+            {apiStatus.state === 'error' && (
+              <button
+                className="text-cyan-400 underline-offset-2 hover:underline"
+                onClick={() => setAttempt((previous) => previous + 1)}
+                type="button"
+              >
+                Retry
+              </button>
+            )}
+          </div>
+        </header>
+
+        {desktop && settings.fsAccess === 'denied' && (
+          <div className="flex items-center justify-between gap-4 rounded-lg border border-amber-500/40 bg-amber-500/10 px-4 py-3 text-sm text-amber-200">
+            <span>File access is off. Allow it to browse for files and folders.</span>
+            <button className={secondary} onClick={() => void requestAccess()} type="button">
+              Allow file access
+            </button>
+          </div>
+        )}
+
+        <div className="flex flex-col gap-2">
+          <label className="text-xs font-medium uppercase tracking-wide text-slate-400" htmlFor="target">
+            What dir/file?
+          </label>
+          <div className="flex gap-2">
+            <input
+              id="target"
+              className={`${field} min-w-0 flex-1 px-3 py-2 font-mono text-sm`}
+              onChange={(event) => update({target: event.target.value})}
+              placeholder="Drop a file or folder anywhere, or type a path…"
+              spellCheck={false}
+              type="text"
+              value={settings.target}
+            />
+            <button className={secondary} disabled={!canBrowse} onClick={() => void browse(false)} type="button">
+              Browse file
+            </button>
+            <button className={secondary} disabled={!canBrowse} onClick={() => void browse(true)} type="button">
+              Browse folder
+            </button>
+          </div>
         </div>
 
-        {apiStatus.state === 'error' && (
-          <button
-            className="mt-5 rounded-lg bg-cyan-400 px-4 py-2 text-sm font-semibold text-slate-950 transition hover:bg-cyan-300 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-cyan-300"
-            onClick={() => setAttempt((previous) => previous + 1)}
-            type="button"
-          >
-            Retry connection
-          </button>
-        )}
+        <div className="flex min-h-0 flex-1 flex-col gap-2">
+          <div className="flex items-baseline justify-between">
+            <label className="text-xs font-medium uppercase tracking-wide text-slate-400" htmlFor="text">
+              Code or LLM response
+            </label>
+            <span className="font-mono text-xs tabular-nums text-slate-500">
+              {lines} lines · {settings.text.length} chars
+            </span>
+          </div>
+          <textarea
+            id="text"
+            autoCapitalize="off"
+            autoComplete="off"
+            autoCorrect="off"
+            autoFocus
+            className={`${field} min-h-80 flex-1 resize-y overflow-auto whitespace-pre p-4 font-mono text-sm leading-relaxed`}
+            onChange={(event) => update({text: event.target.value})}
+            onKeyDown={(event) => {
+              if ((event.ctrlKey || event.metaKey) && event.key === 'Enter') {
+                event.preventDefault();
+                void proceed();
+              }
+            }}
+            placeholder="Paste code in any language, or the whole chatbot response…"
+            spellCheck={false}
+            value={settings.text}
+            wrap="off"
+          />
+        </div>
+
+        <div className="flex items-center justify-between gap-4">
+          <p className="min-w-0 truncate text-sm" role="status" aria-live="polite">
+            {error && <span className="text-rose-400">{error}</span>}
+            {!error && result && <span className="text-emerald-400">{result}</span>}
+          </p>
+          <div className="flex shrink-0 items-center gap-2">
+            <button className={secondary} disabled={settings.text === ''} onClick={clearText} type="button">
+              Clear
+            </button>
+            <button
+              className="rounded-lg bg-cyan-400 px-4 py-2 text-sm font-semibold text-slate-950 transition hover:bg-cyan-300 disabled:cursor-not-allowed disabled:opacity-40 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-cyan-300"
+              disabled={!canProceed}
+              onClick={() => void proceed()}
+              type="button"
+            >
+              {busy ? 'Working…' : 'Proceed (Ctrl+Enter)'}
+            </button>
+          </div>
+        </div>
       </section>
     </main>
   );
