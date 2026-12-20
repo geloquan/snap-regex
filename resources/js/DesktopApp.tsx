@@ -382,14 +382,79 @@ export default function DesktopApp() {
             });
     }, [desktop, windowMinHeight, windowMinWidth]);
 
+    useEffect(() => {
+        if (!desktop) return;
+        const appWindow = getCurrentWindow();
+        const configureSize = async () => {
+            try {
+                if (brutal) {
+                    const size = new LogicalSize(640, 520);
+                    await appWindow.setMaxSize(size);
+                    await appWindow.setSize(size);
+                } else {
+                    await appWindow.setMaxSize(undefined);
+                }
+            } catch (caught: unknown) {
+                console.error('Could not update the predefined window size.', caught);
+            }
+        };
+        void configureSize();
+    }, [brutal, desktop]);
+
+    useEffect(() => {
+        if (!desktop) return;
+        const appWindow = getCurrentWindow();
+        void Promise.all([
+            appWindow.setAlwaysOnTop(brutal && settings.alwaysOnTop),
+            appWindow.setMaximizable(!brutal),
+            appWindow.setMinimizable(!brutal),
+        ]).catch((caught: unknown) => {
+            console.error('Could not update the window controls.', caught);
+        });
+
+        if (!brutal) return;
+        let cancelled = false;
+        let unlisten: (() => void) | undefined;
+        void appWindow
+            .onCloseRequested(async (event) => {
+                event.preventDefault();
+                try {
+                    const confirmed = await ask('Close Snap Regex?', {
+                        title: 'Confirm close',
+                        kind: 'warning',
+                        okLabel: 'Close',
+                        cancelLabel: 'Keep open',
+                    });
+                    if (confirmed && !cancelled) {
+                        await appWindow.destroy();
+                    }
+                } catch (caught: unknown) {
+                    console.error('Could not confirm closing the window.', caught);
+                }
+            })
+            .then((stop) => {
+                if (cancelled) stop();
+                else unlisten = stop;
+            });
+
+        return () => {
+            cancelled = true;
+            unlisten?.();
+        };
+    }, [brutal, desktop, settings.alwaysOnTop]);
+
     return (
-        <main className="relative flex min-h-screen flex-col bg-stone-950 px-6 py-6 text-stone-200">
+        <main
+            className={`relative flex min-h-screen flex-col bg-stone-950 text-stone-200 ${
+                brutal ? 'px-4 py-4' : 'px-6 py-6'
+            }`}
+        >
             {dragging && (
                 <div className="pointer-events-none absolute inset-4 z-10 flex items-center justify-center rounded border border-dashed border-orange-500 bg-stone-950/90 text-sm text-orange-300">
                     Drop to set the target path
                 </div>
             )}
-            <section className="mx-auto flex w-full max-w-4xl flex-1 flex-col gap-4">
+            <section className={`mx-auto flex w-full max-w-4xl flex-1 flex-col ${brutal ? 'gap-3' : 'gap-4'}`}>
                 <header
                     className={`flex items-center justify-between gap-4 border-b border-stone-800 ${pocket ? 'pb-2' : 'pb-4'}`}
                 >
@@ -453,11 +518,23 @@ export default function DesktopApp() {
 
                 {pocket && (
                     <div className="flex justify-end">
-                        <DisplayModeSelect
-                            className={secondary}
-                            mode={settings.displayMode}
-                            onChange={(displayMode) => update({ displayMode })}
-                        />
+                        <div className="flex items-center gap-2">
+                            <DisplayModeSelect
+                                className={secondary}
+                                mode={settings.displayMode}
+                                onChange={(displayMode) => update({ displayMode })}
+                            />
+                            {brutal && (
+                                <button
+                                    aria-pressed={settings.alwaysOnTop}
+                                    className={`${secondary} ${settings.alwaysOnTop ? 'border-orange-500 text-orange-400' : ''}`}
+                                    onClick={() => update({ alwaysOnTop: !settings.alwaysOnTop })}
+                                    type="button"
+                                >
+                                    {settings.alwaysOnTop ? 'Always on top' : 'Stay on top'}
+                                </button>
+                            )}
+                        </div>
                     </div>
                 )}
 
@@ -653,11 +730,17 @@ export default function DesktopApp() {
                     )}
                 </div>
 
-                <div className="flex items-center justify-between gap-4">
-                    <p className="min-w-0 truncate text-sm" role="status" aria-live="polite">
+                <div
+                    className={`flex justify-between gap-4 ${brutal ? 'flex-col items-stretch' : 'items-center'}`}
+                >
+                    <p
+                        className={`min-w-0 text-sm ${brutal ? 'break-words whitespace-normal' : 'truncate'}`}
+                        role="status"
+                        aria-live="polite"
+                    >
                         {error && <span className="text-rose-400">{error}</span>}
                     </p>
-                    <div className="flex shrink-0 items-center gap-2">
+                    <div className={`flex shrink-0 items-center gap-2 ${brutal ? 'justify-end' : ''}`}>
                         <button className={secondary} disabled={settings.text === ''} onClick={clearText} type="button">
                             Clear
                         </button>

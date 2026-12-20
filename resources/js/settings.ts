@@ -5,6 +5,7 @@ export type Settings = {
     target: string;
     text: string;
     displayMode: 'full' | 'pocket' | 'brutal';
+    alwaysOnTop: boolean;
 };
 
 export const defaultSettings: Settings = {
@@ -12,6 +13,7 @@ export const defaultSettings: Settings = {
     target: '',
     text: '',
     displayMode: 'full',
+    alwaysOnTop: false,
 };
 
 const WEB_KEY = 'snap-regex.settings';
@@ -41,8 +43,9 @@ export async function loadSettings(): Promise<Settings> {
 
 function normalizeSettings(saved: Partial<Settings>): Settings {
     const displayMode = saved.displayMode === 'pocket' || saved.displayMode === 'brutal' ? saved.displayMode : 'full';
+    const alwaysOnTop = saved.alwaysOnTop === true;
 
-    return { ...defaultSettings, ...saved, displayMode };
+    return { ...defaultSettings, ...saved, displayMode, alwaysOnTop };
 }
 
 export async function saveSettings(settings: Settings): Promise<void> {
