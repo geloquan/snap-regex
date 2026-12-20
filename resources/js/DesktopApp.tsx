@@ -368,23 +368,22 @@ export default function DesktopApp() {
     const secondary =
         'rounded border border-stone-700 px-3 py-2 text-sm text-stone-200 hover:bg-stone-800 disabled:cursor-not-allowed disabled:opacity-40 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-orange-400';
     const lines = settings.text === '' ? 0 : settings.text.split('\n').length;
-    const mainMinHeight =
-        settings.displayMode === 'full' ? 'min-h-screen' : settings.displayMode === 'pocket' ? 'min-h-[32rem]' : 'min-h-0';
-    const responseMinHeight = settings.displayMode === 'full' ? 'min-h-80' : 'min-h-40';
+    const windowMinWidth =
+        settings.displayMode === 'full' ? 900 : settings.displayMode === 'pocket' ? 700 : 560;
     const windowMinHeight =
         settings.displayMode === 'full' ? 600 : settings.displayMode === 'pocket' ? 480 : 280;
 
     useEffect(() => {
         if (!desktop) return;
         void getCurrentWindow()
-            .setMinSize(new LogicalSize(900, windowMinHeight))
+            .setMinSize(new LogicalSize(windowMinWidth, windowMinHeight))
             .catch((caught: unknown) => {
                 console.error('Could not update the window minimum size.', caught);
             });
-    }, [desktop, windowMinHeight]);
+    }, [desktop, windowMinHeight, windowMinWidth]);
 
     return (
-        <main className={`relative flex ${mainMinHeight} flex-col bg-stone-950 px-6 py-6 text-stone-200`}>
+        <main className="relative flex min-h-screen flex-col bg-stone-950 px-6 py-6 text-stone-200">
             {dragging && (
                 <div className="pointer-events-none absolute inset-4 z-10 flex items-center justify-center rounded border border-dashed border-orange-500 bg-stone-950/90 text-sm text-orange-300">
                     Drop to set the target path
@@ -638,7 +637,7 @@ export default function DesktopApp() {
                             autoComplete="off"
                             autoCorrect="off"
                             autoFocus
-                            className={`${field} ${responseMinHeight} flex-1 resize-y overflow-auto whitespace-pre p-4 font-mono text-sm leading-relaxed`}
+                            className={`${field} min-h-80 flex-1 resize-y overflow-auto whitespace-pre p-4 font-mono text-sm leading-relaxed`}
                             onChange={(event) => update({ text: event.target.value })}
                             onKeyDown={(event) => {
                                 if ((event.ctrlKey || event.metaKey) && event.key === 'Enter') {
