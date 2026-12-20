@@ -5,9 +5,28 @@ import {useEffect, useRef, useState} from 'react';
 
 import {fetchLaravelVersion} from './api';
 import {previewEdits} from './edits';
+import {PRE_PROMPT} from './prePrompt';
 import {defaultSettings, loadSettings, saveSettings, type Settings} from './settings';
 
 type ApiStatus = { state: 'loading' } | { state: 'ready'; version: string } | { state: 'error'; message: string };
+
+function CopyButton({value, className}: { value: string; className: string }) {
+  const [status, setStatus] = useState<'idle' | 'copied' | 'failed'>('idle');
+
+  const copy = () => {
+    void navigator.clipboard.writeText(value).then(
+      () => setStatus('copied'),
+      () => setStatus('failed'),
+    );
+    window.setTimeout(() => setStatus('idle'), 1500);
+  };
+
+  return (
+    <button className={className} disabled={value === ''} onClick={copy} type="button">
+      {status === 'copied' ? 'Copied' : status === 'failed' ? 'Copy failed' : 'Copy'}
+    </button>
+  );
+}
 
 export default function DesktopApp() {
   const [apiStatus, setApiStatus] = useState<ApiStatus>({state: 'loading'});
@@ -18,6 +37,8 @@ export default function DesktopApp() {
   const [error, setError] = useState<string | null>(null);
   const [result, setResult] = useState<string | null>(null);
   const [dragging, setDragging] = useState(false);
+  const [output, setOutput] = useState('');
+  const [showPrePrompt, setShowPrePrompt] = useState(false);
   const jobController = useRef<AbortController | null>(null);
 
   const desktop = isTauri();
@@ -106,9 +127,14 @@ export default function DesktopApp() {
     setBusy(true);
     setError(null);
     setResult(null);
+    setOutput('');
     try {
-      const {files} = await previewEdits({target: settings.target.trim(), text: settings.text}, controller.signal);
+      const {files, output: returned} = await previewEdits(
+        {target: settings.target.trim(), text: settings.text},
+        controller.signal,
+      );
       setResult(`Preview ready · ${files} file${files === 1 ? '' : 's'} affected`);
+      setOutput(returned);
     } catch (caught) {
       if (!controller.signal.aborted) {
         setError(caught instanceof Error ? caught.message : 'The request failed.');
@@ -122,6 +148,7 @@ export default function DesktopApp() {
     update({text: ''});
     setError(null);
     setResult(null);
+    setOutput('');
   };
 
   useEffect(() => {
@@ -200,6 +227,34 @@ export default function DesktopApp() {
         )}
 
         <div className="flex flex-col gap-2">
+          <div className="flex items-center justify-between">
+            <label className="text-xs font-medium uppercase tracking-wide text-slate-400" htmlFor="pre-prompt">
+              Pre-prompt
+            </label>
+            <div className="flex items-center gap-2">
+              <CopyButton className={`${secondary} px-2 py-1 text-xs`} value={PRE_PROMPT} />
+              <button
+                aria-controls="pre-prompt"
+                aria-expanded={showPrePrompt}
+                className={`${secondary} px-2 py-1 text-xs`}
+                onClick={() => setShowPrePrompt((previous) => !previous)}
+                type="button"
+              >
+                {showPrePrompt ? 'Hide' : 'View'}
+              </button>
+            </div>
+          </div>
+          {showPrePrompt && (
+            <textarea
+              id="pre-prompt"
+              className={`${field} h-32 resize-y overflow-auto bg-slate-900/60 p-3 font-mono text-xs leading-relaxed text-slate-300`}
+              readOnly
+              value={PRE_PROMPT}
+            />
+          )}
+        </div>
+
+        <div className="flex flex-col gap-2">
           <label className="text-xs font-medium uppercase tracking-wide text-slate-400" htmlFor="target">
             What dir/file?
           </label>
@@ -270,6 +325,23 @@ export default function DesktopApp() {
               {busy ? 'Working…' : 'Proceed (Ctrl+Enter)'}
             </button>
           </div>
+        </div>
+
+        <div className="flex flex-col gap-2">
+          <div className="flex items-center justify-between">
+            <label className="text-xs font-medium uppercase tracking-wide text-slate-400" htmlFor="output">
+              Result
+            </label>
+            <CopyButton className={`${secondary} px-2 py-1 text-xs`} value={output} />
+          </div>
+          <textarea
+            id="output"
+            className={`${field} h-48 resize-y overflow-auto whitespace-pre bg-slate-900/60 p-4 font-mono text-sm leading-relaxed text-slate-300`}
+            placeholder="The return value of Proceed appears here."
+            readOnly
+            value={output}
+            wrap="off"
+          />
         </div>
       </section>
     </main>

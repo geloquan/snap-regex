@@ -1,5 +1,5 @@
 export type PreviewRequest = { target: string; text: string };
-export type PreviewResult = { files: number };
+export type PreviewResult = { files: number; output: string };
 
 export async function previewEdits(request: PreviewRequest, signal: AbortSignal): Promise<PreviewResult> {
   const response = await fetch('/api/edits/preview', {
