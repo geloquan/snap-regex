@@ -5,5 +5,5 @@ use laravel::foundation::Inspiring;
 /// Display an inspiring quote...
 #[command("inspire")]
 async fn inspire(console: &mut Console, inspiring: Inject<Inspiring>) {
-    console.line(inspiring.quote());
+  console.line(inspiring.quote());
 }
