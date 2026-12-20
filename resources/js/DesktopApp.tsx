@@ -1,5 +1,6 @@
 import {isTauri} from '@tauri-apps/api/core';
 import {getCurrentWebview} from '@tauri-apps/api/webview';
+import {openUrl} from '@tauri-apps/plugin-opener';
 import {ask, open} from '@tauri-apps/plugin-dialog';
 import {useEffect, useMemo, useRef, useState} from 'react';
 import {Diff, type FileData, Hunk, parseDiff} from 'react-diff-view';
@@ -12,6 +13,18 @@ import {defaultSettings, loadSettings, saveSettings, type Settings} from './sett
 type ApiStatus = { state: 'loading' } | { state: 'ready'; version: string } | { state: 'error'; message: string };
 
 const label = 'text-[13px] font-medium text-stone-400';
+const repositoryUrl = 'https://github.com/geloquan/snap-regex';
+const licenseUrl = `${repositoryUrl}/blob/main/LICENSE.md`;
+
+function openExternalUrl(url: string, desktop: boolean) {
+  if (desktop) {
+    void openUrl(url).catch((error: unknown) => {
+      console.error('Could not open external link.', error);
+    });
+  } else {
+    window.open(url, '_blank', 'noopener,noreferrer');
+  }
+}
 
 function CopyButton({value, className}: { value: string; className: string }) {
   const [status, setStatus] = useState<'idle' | 'copied' | 'failed'>('idle');
@@ -144,6 +157,7 @@ export default function DesktopApp() {
   const [parsedEdits, setParsedEdits] = useState<Edit[]>([]);
   const [applied, setApplied] = useState(false);
   const [showPrePrompt, setShowPrePrompt] = useState(false);
+  const [showTechStack, setShowTechStack] = useState(false);
   const jobController = useRef<AbortController | null>(null);
 
   const desktop = isTauri();
@@ -321,7 +335,17 @@ export default function DesktopApp() {
       <section className="mx-auto flex w-full max-w-4xl flex-1 flex-col gap-4">
         <header className="flex items-center justify-between gap-4 border-b border-stone-800 pb-4">
           <div className="flex items-center gap-3">
-            <h1 className="font-mono text-sm font-medium text-stone-100">Snap Regex</h1>
+            <h1>
+              <button
+                aria-controls="tech-stack"
+                aria-expanded={showTechStack}
+                className="font-mono text-sm font-medium text-stone-100 underline decoration-stone-700 underline-offset-4 hover:text-orange-300 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-orange-400"
+                onClick={() => setShowTechStack((previous) => !previous)}
+                type="button"
+              >
+                Snap Regex
+              </button>
+            </h1>
             <span className="font-mono text-xs text-stone-500">
                             {desktop ? 'Tauri desktop' : 'Web preview'}
                         </span>
@@ -339,7 +363,7 @@ export default function DesktopApp() {
                           aria-label={`API ${apiStatus.state}`}
                         />
             {apiStatus.state === 'loading' && 'Connecting…'}
-            {apiStatus.state === 'ready' && `Laravel ${apiStatus.version}`}
+            {apiStatus.state === 'ready' && 'API connected'}
             {apiStatus.state === 'error' && apiStatus.message}
             {apiStatus.state === 'error' && (
               <button
@@ -352,6 +376,53 @@ export default function DesktopApp() {
             )}
           </div>
         </header>
+
+        {showTechStack && (
+          <aside
+            id="tech-stack"
+            className="rounded border border-stone-800 bg-stone-900 px-4 py-3 text-xs text-stone-400"
+          >
+            <div className="flex flex-wrap items-baseline justify-between gap-2">
+              <h2 className="font-mono text-sm font-medium text-stone-200">Tech stack</h2>
+              <a
+                className="text-orange-400 underline underline-offset-2 hover:text-orange-300"
+                href={repositoryUrl}
+                onClick={(event) => {
+                  event.preventDefault();
+                  openExternalUrl(repositoryUrl, desktop);
+                }}
+                rel="noreferrer"
+                target="_blank"
+              >
+                View source on GitHub
+              </a>
+            </div>
+            <dl className="mt-3 grid gap-x-4 gap-y-1 sm:grid-cols-2">
+              <div className="flex gap-2"><dt className="text-stone-500">Language</dt><dd>Rust 1.99</dd></div>
+              <div className="flex gap-2"><dt className="text-stone-500">Backend</dt><dd>Laravel Rust {apiStatus.state === 'ready' ? apiStatus.version : 'N/A'}</dd></div>
+              <div className="flex gap-2"><dt className="text-stone-500">Web server</dt><dd>Axum + Tokio</dd></div>
+              <div className="flex gap-2"><dt className="text-stone-500">Desktop</dt><dd>Tauri v2</dd></div>
+              <div className="flex gap-2"><dt className="text-stone-500">Frontend</dt><dd>React + TypeScript + Vite</dd></div>
+              <div className="flex gap-2"><dt className="text-stone-500">Database</dt><dd>PostgreSQL 17</dd></div>
+            </dl>
+            <p className="mt-3">
+              Licensed under{' '}
+              <a
+                className="text-orange-400 underline underline-offset-2 hover:text-orange-300"
+                href={licenseUrl}
+                onClick={(event) => {
+                  event.preventDefault();
+                  openExternalUrl(licenseUrl, desktop);
+                }}
+                rel="noreferrer"
+                target="_blank"
+              >
+                MIT
+              </a>
+              .
+            </p>
+          </aside>
+        )}
 
         {desktop && settings.fsAccess !== 'granted' && (
           <div

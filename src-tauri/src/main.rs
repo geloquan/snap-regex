@@ -191,6 +191,7 @@ fn apply_edits(target: String, edits: Vec<Edit>) -> Result<ResultPayload, String
 fn main() {
   tauri::Builder::default()
     .plugin(tauri_plugin_dialog::init())
+    .plugin(tauri_plugin_opener::init())
     .plugin(tauri_plugin_store::Builder::new().build())
     .invoke_handler(tauri::generate_handler![preview_edits, apply_edits])
     .run(tauri::generate_context!())
