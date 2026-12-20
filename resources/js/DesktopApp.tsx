@@ -2,12 +2,12 @@ import {isTauri} from '@tauri-apps/api/core';
 import {getCurrentWebview} from '@tauri-apps/api/webview';
 import {ask, open} from '@tauri-apps/plugin-dialog';
 import {useEffect, useMemo, useRef, useState} from 'react';
-import {Diff, Hunk, parseDiff, type FileData} from 'react-diff-view';
+import {Diff, type FileData, Hunk, parseDiff} from 'react-diff-view';
 import 'react-diff-view/style/index.css';
 import {SAMPLE_DIFF} from './sampleDiff';
 
 import {fetchLaravelVersion} from './api';
-import {previewEdits} from './edits';
+import {applyEdits, type Edit, parseEdits, previewEdits} from './edits';
 import {PRE_PROMPT} from './prePrompt';
 import {defaultSettings, loadSettings, saveSettings, type Settings} from './settings';
 
@@ -57,21 +57,21 @@ function DiffFile({file, viewType}: { file: FileData; viewType: 'split' | 'unifi
         onClick={() => setOpen((previous) => !previous)}
         type="button"
       >
-        <span className="flex min-w-0 items-center gap-2">
-          <span className="text-xs text-slate-500">{open ? '▾' : '▸'}</span>
-          <span className="truncate font-mono text-xs text-slate-200">{label}</span>
-          <span className="rounded-full border border-slate-700 px-2 text-[10px] uppercase text-slate-400">
-            {file.type}
-          </span>
-        </span>
+                <span className="flex min-w-0 items-center gap-2">
+                    <span className="text-xs text-slate-500">{open ? '▾' : '▸'}</span>
+                    <span className="truncate font-mono text-xs text-slate-200">{label}</span>
+                    <span className="rounded-full border border-slate-700 px-2 text-[10px] uppercase text-slate-400">
+                        {file.type}
+                    </span>
+                </span>
         <span className="shrink-0 font-mono text-xs tabular-nums">
-          <span className="text-emerald-400">+{added}</span> <span className="text-rose-400">−{removed}</span>
-        </span>
+                    <span className="text-emerald-400">+{added}</span> <span className="text-rose-400">−{removed}</span>
+                </span>
       </button>
       {open && (
         <div className="diff-dark overflow-x-auto">
           <Diff diffType={file.type} hunks={file.hunks} viewType={viewType}>
-            {(hunks) => hunks.map((hunk) => <Hunk key={hunk.content} hunk={hunk} />)}
+            {(hunks) => hunks.map((hunk) => <Hunk key={hunk.content} hunk={hunk}/>)}
           </Diff>
         </div>
       )}
@@ -93,18 +93,22 @@ function DiffSection({diffText, secondary}: { diffText: string; secondary: strin
     } catch {
       return [];
     }
-  }, [text]);
+  }, [text, diffText, showSample]);
 
   return (
     <div className="flex flex-col gap-2">
       <div className="flex items-center justify-between">
-        <span className="text-xs font-medium uppercase tracking-wide text-slate-400">
-          Diffs {files.length > 0 && `· ${files.length} file${files.length === 1 ? '' : 's'}`}
-          {usingSample && ' · sample'}
-        </span>
+                <span className="text-xs font-medium uppercase tracking-wide text-slate-400">
+                    Diffs {files.length > 0 && `· ${files.length} file${files.length === 1 ? '' : 's'}`}
+                  {usingSample && ' · sample'}
+                </span>
         <div className="flex items-center gap-2">
           {usingSample && (
-            <button className={`${secondary} px-2 py-1 text-xs`} onClick={() => setShowSample(false)} type="button">
+            <button
+              className={`${secondary} px-2 py-1 text-xs`}
+              onClick={() => setShowSample(false)}
+              type="button"
+            >
               Hide sample
             </button>
           )}
@@ -122,8 +126,13 @@ function DiffSection({diffText, secondary}: { diffText: string; secondary: strin
         </div>
       </div>
       {files.length === 0 ? (
-        <div className="flex flex-col items-center gap-3 rounded-lg border border-dashed border-slate-800 px-4 py-6 text-center text-sm text-slate-600">
-          <p>{diffText.trim() === '' ? 'File diffs appear here after Proceed.' : 'Response is not a unified diff.'}</p>
+        <div
+          className="flex flex-col items-center gap-3 rounded-lg border border-dashed border-slate-800 px-4 py-6 text-center text-sm text-slate-600">
+          <p>
+            {diffText.trim() === ''
+              ? 'File diffs appear here after Proceed.'
+              : 'Response is not a unified diff.'}
+          </p>
           {diffText.trim() === '' && (
             <button className={`${secondary} text-xs`} onClick={() => setShowSample(true)} type="button">
               Load sample
@@ -132,7 +141,11 @@ function DiffSection({diffText, secondary}: { diffText: string; secondary: strin
         </div>
       ) : (
         files.map((file, index) => (
-          <DiffFile file={file} key={`${index}-${file.oldRevision}-${file.newRevision}`} viewType={viewType} />
+          <DiffFile
+            file={file}
+            key={`${index}-${file.oldRevision}-${file.newRevision}`}
+            viewType={viewType}
+          />
         ))
       )}
     </div>
@@ -148,6 +161,8 @@ export default function DesktopApp() {
   const [error, setError] = useState<string | null>(null);
   const [dragging, setDragging] = useState(false);
   const [output, setOutput] = useState('');
+  const [parsedEdits, setParsedEdits] = useState<Edit[]>([]);
+  const [applied, setApplied] = useState(false);
   const [showPrePrompt, setShowPrePrompt] = useState(false);
   const jobController = useRef<AbortController | null>(null);
 
@@ -250,10 +265,10 @@ export default function DesktopApp() {
     setError(null);
     setOutput('');
     try {
-      const {output: returned} = await previewEdits(
-        {target: settings.target.trim(), text: settings.text},
-        controller.signal,
-      );
+      const edits = parseEdits(settings.text);
+      const {output: returned} = await previewEdits(settings.target.trim(), edits, controller.signal);
+      setParsedEdits(edits);
+      setApplied(false);
       setOutput(returned);
     } catch (caught) {
       if (!controller.signal.aborted) {
@@ -264,10 +279,31 @@ export default function DesktopApp() {
     }
   };
 
+  const applyAll = async () => {
+    if (parsedEdits.length === 0 || !canBrowse) return;
+    setBusy(true);
+    setError(null);
+    try {
+      const {output: returned} = await applyEdits(
+        settings.target.trim(),
+        parsedEdits,
+        new AbortController().signal,
+      );
+      setOutput(returned);
+      setApplied(true);
+    } catch (caught) {
+      setError(caught instanceof Error ? caught.message : 'Could not apply edits.');
+    } finally {
+      setBusy(false);
+    }
+  };
+
   const clearText = () => {
     update({text: ''});
     setError(null);
     setOutput('');
+    setParsedEdits([]);
+    setApplied(false);
   };
 
   useEffect(() => {
@@ -297,7 +333,8 @@ export default function DesktopApp() {
   return (
     <main className="relative flex min-h-screen flex-col bg-slate-950 px-6 py-6 text-slate-100">
       {dragging && (
-        <div className="pointer-events-none absolute inset-4 z-10 flex items-center justify-center rounded-2xl border-2 border-dashed border-cyan-400 bg-slate-950/80 text-sm font-medium text-cyan-300">
+        <div
+          className="pointer-events-none absolute inset-4 z-10 flex items-center justify-center rounded-2xl border-2 border-dashed border-cyan-400 bg-slate-950/80 text-sm font-medium text-cyan-300">
           Drop to set the target path
         </div>
       )}
@@ -306,21 +343,21 @@ export default function DesktopApp() {
           <div className="flex items-center gap-3">
             <h1 className="text-sm font-semibold uppercase tracking-[0.2em] text-cyan-400">Snap Regex</h1>
             <span className="rounded-full border border-slate-700 px-3 py-1 text-xs text-slate-300">
-              {desktop ? 'Tauri desktop' : 'Web preview'}
-            </span>
+                            {desktop ? 'Tauri desktop' : 'Web preview'}
+                        </span>
           </div>
 
           <div className="flex items-center gap-2 text-xs text-slate-400" role="status" aria-live="polite">
-            <span
-              className={`h-2 w-2 rounded-full ${
-                apiStatus.state === 'ready'
-                  ? 'bg-emerald-400'
-                  : apiStatus.state === 'error'
-                    ? 'bg-rose-400'
-                    : 'animate-pulse bg-amber-400'
-              }`}
-              aria-label={`API ${apiStatus.state}`}
-            />
+                        <span
+                          className={`h-2 w-2 rounded-full ${
+                            apiStatus.state === 'ready'
+                              ? 'bg-emerald-400'
+                              : apiStatus.state === 'error'
+                                ? 'bg-rose-400'
+                                : 'animate-pulse bg-amber-400'
+                          }`}
+                          aria-label={`API ${apiStatus.state}`}
+                        />
             {apiStatus.state === 'loading' && 'Connecting…'}
             {apiStatus.state === 'ready' && `Laravel ${apiStatus.version}`}
             {apiStatus.state === 'error' && apiStatus.message}
@@ -337,12 +374,13 @@ export default function DesktopApp() {
         </header>
 
         {desktop && settings.fsAccess !== 'granted' && (
-          <div className="flex items-center justify-between gap-4 rounded-lg border border-amber-500/40 bg-amber-500/10 px-4 py-3 text-sm text-amber-200">
-            <span>
-              {settings.fsAccess === 'denied'
-                ? 'File access is off. Allow it to browse for files and folders.'
-                : 'Allow file access to choose a file or folder path.'}
-            </span>
+          <div
+            className="flex items-center justify-between gap-4 rounded-lg border border-amber-500/40 bg-amber-500/10 px-4 py-3 text-sm text-amber-200">
+                        <span>
+                            {settings.fsAccess === 'denied'
+                              ? 'File access is off. Allow it to browse for files and folders.'
+                              : 'Allow file access to choose a file or folder path.'}
+                        </span>
             <button className={secondary} onClick={() => void requestAccess()} type="button">
               Allow file access
             </button>
@@ -351,11 +389,14 @@ export default function DesktopApp() {
 
         <div className="flex flex-col gap-2">
           <div className="flex items-center justify-between">
-            <label className="text-xs font-medium uppercase tracking-wide text-slate-400" htmlFor="pre-prompt">
+            <label
+              className="text-xs font-medium uppercase tracking-wide text-slate-400"
+              htmlFor="pre-prompt"
+            >
               Pre-prompt
             </label>
             <div className="flex items-center gap-2">
-              <CopyButton className={`${secondary} px-2 py-1 text-xs`} value={PRE_PROMPT} />
+              <CopyButton className={`${secondary} px-2 py-1 text-xs`} value={PRE_PROMPT}/>
               <button
                 aria-controls="pre-prompt"
                 aria-expanded={showPrePrompt}
@@ -388,16 +429,28 @@ export default function DesktopApp() {
               disabled={desktop && !canBrowse}
               onChange={(event) => update({target: event.target.value})}
               placeholder={
-                canBrowse || !desktop ? 'Drop a file or folder, or type a path…' : 'Allow file access to choose a path'
+                canBrowse || !desktop
+                  ? 'Drop a file or folder, or type a path…'
+                  : 'Allow file access to choose a path'
               }
               spellCheck={false}
               type="text"
               value={settings.target}
             />
-            <button className={secondary} disabled={!canBrowse} onClick={() => void browse(false)} type="button">
+            <button
+              className={secondary}
+              disabled={!canBrowse}
+              onClick={() => void browse(false)}
+              type="button"
+            >
               Browse file
             </button>
-            <button className={secondary} disabled={!canBrowse} onClick={() => void browse(true)} type="button">
+            <button
+              className={secondary}
+              disabled={!canBrowse}
+              onClick={() => void browse(true)}
+              type="button"
+            >
               Browse folder
             </button>
           </div>
@@ -409,8 +462,8 @@ export default function DesktopApp() {
               Code or LLM response
             </label>
             <span className="font-mono text-xs tabular-nums text-slate-500">
-              {lines} lines · {settings.text.length} chars
-            </span>
+                            {lines} lines · {settings.text.length} chars
+                        </span>
           </div>
           <textarea
             id="text"
@@ -452,7 +505,25 @@ export default function DesktopApp() {
           </div>
         </div>
 
-        <DiffSection diffText={output} secondary={secondary} />
+        <DiffSection diffText={output} secondary={secondary}/>
+        {parsedEdits.length > 0 && (
+          <div
+            className="flex items-center justify-between rounded-lg border border-slate-800 bg-slate-900/60 px-4 py-3">
+                        <span className="text-sm text-slate-300">
+                            {applied
+                              ? `Applied ${parsedEdits.length} edit${parsedEdits.length === 1 ? '' : 's'}.`
+                              : `${parsedEdits.length} edit${parsedEdits.length === 1 ? '' : 's'} ready.`}
+                        </span>
+            <button
+              className="rounded-lg bg-emerald-400 px-4 py-2 text-sm font-semibold text-slate-950 transition hover:bg-emerald-300 disabled:cursor-not-allowed disabled:opacity-40"
+              disabled={busy || applied || !canBrowse}
+              onClick={() => void applyAll()}
+              type="button"
+            >
+              {applied ? 'Applied' : busy ? 'Applying…' : 'Apply all'}
+            </button>
+          </div>
+        )}
       </section>
     </main>
   );

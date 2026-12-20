@@ -1,17 +1,40 @@
-export type PreviewRequest = { target: string; text: string };
-export type PreviewResult = { files: number; output: string };
+import {invoke} from '@tauri-apps/api/core';
 
-export async function previewEdits(request: PreviewRequest, signal: AbortSignal): Promise<PreviewResult> {
-  const response = await fetch('/api/edits/preview', {
-    method: 'POST',
-    headers: {'Content-Type': 'application/json', Accept: 'application/json'},
-    body: JSON.stringify(request),
-    signal,
-  });
+export type Edit = { file: string; find: string; replace: string; create: boolean };
+export type PreviewResult = { files: number; output: string; edits: number };
+export type ApplyResult = PreviewResult;
 
-  if (!response.ok) {
-    throw new Error(`Preview failed (HTTP ${response.status}).`);
+const EDIT_BLOCK =
+  /(?:^|\n)\s*FILE:\s*([^\r\n]+)\s*\r?\n\s*FIND:\s*```[^\r\n]*\r?\n([\s\S]*?)\r?\n```\s*\r?\n\s*REPLACE:\s*```[^\r\n]*\r?\n([\s\S]*?)\r?\n```/g;
+const CREATE_BLOCK = /(?:^|\n)\s*CREATE:\s*([^\r\n]+)\s*\r?\n\s*```[^\r\n]*\r?\n([\s\S]*?)\r?\n```/g;
+
+function normalizeBlock(value: string) {
+  return value.replace(/\r\n/g, '\n');
+}
+
+export function parseEdits(response: string): Edit[] {
+  const edits: Edit[] = [];
+  for (const match of response.matchAll(EDIT_BLOCK)) {
+    edits.push({
+      file: match[1].trim(),
+      find: normalizeBlock(match[2]),
+      replace: normalizeBlock(match[3]),
+      create: false,
+    });
   }
+  for (const match of response.matchAll(CREATE_BLOCK)) {
+    edits.push({file: match[1].trim(), find: '', replace: normalizeBlock(match[2]), create: true});
+  }
+  if (edits.length === 0) throw new Error('No FILE/FIND/REPLACE or CREATE edit blocks were found.');
+  return edits;
+}
 
-  return (await response.json()) as PreviewResult;
+export async function previewEdits(target: string, edits: Edit[], signal: AbortSignal): Promise<PreviewResult> {
+  if (signal.aborted) throw new DOMException('Preview cancelled.', 'AbortError');
+  return invoke<PreviewResult>('preview_edits', {target, edits});
+}
+
+export async function applyEdits(target: string, edits: Edit[], signal: AbortSignal): Promise<ApplyResult> {
+  if (signal.aborted) throw new DOMException('Apply cancelled.', 'AbortError');
+  return invoke<ApplyResult>('apply_edits', {target, edits});
 }
