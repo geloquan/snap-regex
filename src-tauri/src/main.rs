@@ -12,6 +12,7 @@ struct Edit {
   find: String,
   replace: String,
   create: bool,
+  delete: bool,
 }
 
 #[derive(Debug, Serialize)]
@@ -80,12 +81,13 @@ fn find_file(target: &Path, files: &[PathBuf], name: &str) -> Option<PathBuf> {
     .cloned()
 }
 
-fn diff_for(path: &str, old: &str, new: &str) -> String {
+fn diff_for(path: &str, old: &str, new: &str, create: bool, delete: bool) -> String {
   let old_lines = old.lines().count();
   let new_lines = new.lines().count();
+  let old_header = if create { "/dev/null".to_string() } else { format!("a/{path}") };
+  let new_header = if delete { "/dev/null".to_string() } else { format!("b/{path}") };
   let mut output = format!(
-    "diff --git a/{0} b/{0}\n--- a/{0}\n+++ b/{0}\n@@ -1,{1} +1,{2} @@\n",
-    path, old_lines, new_lines
+    "diff --git a/{path} b/{path}\n--- {old_header}\n+++ {new_header}\n@@ -1,{old_lines} +1,{new_lines} @@\n"
   );
   for line in old.lines() {
     output.push_str(&format!("-{line}\n"));
@@ -99,7 +101,7 @@ fn diff_for(path: &str, old: &str, new: &str) -> String {
 fn process(target: String, edits: Vec<Edit>, write: bool) -> Result<ResultPayload, String> {
   let target_path = PathBuf::from(&target);
   let files = collect_files(&target_path)?;
-  let mut planned: Vec<(PathBuf, String, String)> = Vec::new();
+  let mut planned: Vec<(PathBuf, String, String, bool, bool)> = Vec::new();
   for edit in &edits {
     let path = if edit.create {
       if !target_path.is_dir() {
@@ -114,14 +116,19 @@ fn process(target: String, edits: Vec<Edit>, write: bool) -> Result<ResultPayloa
       find_file(&target_path, &files, &edit.file)
         .ok_or_else(|| format!("Could not find '{}' under {}", edit.file, target))?
     };
-    let old = if let Some((_, _, current)) = planned.iter().find(|(planned_path, _, _)| planned_path == &path) {
+    let old = if let Some((_, _, current, _, _)) = planned.iter().find(|(planned_path, _, _, _, _)| planned_path == &path) {
       current.clone()
     } else if path.exists() {
       fs::read_to_string(&path).map_err(|error| format!("Could not read {}: {error}", path.display()))?
     } else {
       String::new()
     };
-    let new = if edit.create {
+    let new = if edit.delete {
+      if !path.exists() {
+        return Err(format!("Cannot delete missing file: {}", path.display()));
+      }
+      String::new()
+    } else if edit.create {
       if path.exists() {
         return Err(format!("Cannot create existing file: {}", path.display()));
       }
@@ -137,31 +144,35 @@ fn process(target: String, edits: Vec<Edit>, write: bool) -> Result<ResultPayloa
       }
       old.replacen(&edit.find, &edit.replace, 1)
     };
-    if let Some((_, _, current)) = planned.iter_mut().find(|(planned_path, _, _)| planned_path == &path) {
+    if let Some((_, _, current, _, _)) = planned.iter_mut().find(|(planned_path, _, _, _, _)| planned_path == &path) {
       *current = new;
     } else {
-      planned.push((path, old, new));
+      planned.push((path, old, new, edit.create, edit.delete));
     }
   }
   let mut output = String::new();
-  for (path, old, new) in &planned {
-    if old != new {
-      output.push_str(&diff_for(&relative_name(&target_path, path), old, new));
+  for (path, old, new, create, delete) in &planned {
+    if old != new || *create || *delete {
+      output.push_str(&diff_for(&relative_name(&target_path, path), old, new, *create, *delete));
     }
   }
   if write {
-    for (path, old, new) in &planned {
-      if old == new {
+    for (path, old, new, _, delete) in &planned {
+      if old == new && !delete {
         continue;
       }
-      if let Some(parent) = path.parent() {
-        fs::create_dir_all(parent).map_err(|error| format!("Could not create {}: {error}", parent.display()))?;
+      if *delete {
+        fs::remove_file(path).map_err(|error| format!("Could not delete {}: {error}", path.display()))?;
+      } else {
+        if let Some(parent) = path.parent() {
+          fs::create_dir_all(parent).map_err(|error| format!("Could not create {}: {error}", parent.display()))?;
+        }
+        fs::write(path, new).map_err(|error| format!("Could not write {}: {error}", path.display()))?;
       }
-      fs::write(path, new).map_err(|error| format!("Could not write {}: {error}", path.display()))?;
     }
   }
   Ok(ResultPayload {
-    files: planned.iter().filter(|(_, old, new)| old != new).count(),
+    files: planned.iter().filter(|(_, old, new, create, delete)| old != new || *create || *delete).count(),
     edits: edits.len(),
     output,
   })

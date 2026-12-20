@@ -1,6 +1,6 @@
 import { invoke } from '@tauri-apps/api/core';
 
-export type Edit = { file: string; find: string; replace: string; create: boolean };
+export type Edit = { file: string; find: string; replace: string; create: boolean; delete: boolean };
 export type PreviewResult = { files: number; output: string; edits: number };
 export type ApplyResult = PreviewResult;
 
@@ -17,6 +17,7 @@ export function errorMessage(caught: unknown, fallback: string) {
 const EDIT_BLOCK =
     /(?:^|\n)\s*FILE:\s*([^\r\n]+)\s*\r?\n\s*FIND:\s*```[^\r\n]*\r?\n([\s\S]*?)\r?\n```\s*\r?\n\s*REPLACE:\s*```[^\r\n]*\r?\n([\s\S]*?)\r?\n```/g;
 const CREATE_BLOCK = /(?:^|\n)\s*CREATE:\s*([^\r\n]+)\s*\r?\n\s*```[^\r\n]*\r?\n([\s\S]*?)\r?\n```/g;
+const DELETE_BLOCK = /(?:^|\n)\s*DELETE:\s*([^\r\n]+)\s*(?=\r?\n|$)/g;
 
 function normalizeBlock(value: string) {
     return value.replace(/\r\n/g, '\n');
@@ -30,12 +31,16 @@ export function parseEdits(response: string): Edit[] {
             find: normalizeBlock(match[2]),
             replace: normalizeBlock(match[3]),
             create: false,
+            delete: false,
         });
     }
     for (const match of response.matchAll(CREATE_BLOCK)) {
-        edits.push({ file: match[1].trim(), find: '', replace: normalizeBlock(match[2]), create: true });
+        edits.push({ file: match[1].trim(), find: '', replace: normalizeBlock(match[2]), create: true, delete: false });
     }
-    if (edits.length === 0) throw new Error('No FILE/FIND/REPLACE or CREATE edit blocks were found.');
+    for (const match of response.matchAll(DELETE_BLOCK)) {
+        edits.push({ file: match[1].trim(), find: '', replace: '', create: false, delete: true });
+    }
+    if (edits.length === 0) throw new Error('No FILE/FIND/REPLACE, CREATE, or DELETE edit blocks were found.');
     return edits;
 }
 
