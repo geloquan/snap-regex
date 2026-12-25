@@ -139,6 +139,145 @@ function DisplayModeSelect({
   );
 }
 
+// Turns identical removed/added lines back into unchanged context lines.
+function mergeRun(removed: string[], added: string[]): string[] {
+  const key = (line: string) => line.slice(1).replace(/\r$/, '');
+  const context = (line: string) => ` ${line.slice(1)}`;
+
+  let start = 0;
+  while (start < removed.length && start < added.length && key(removed[start]) === key(added[start])) start++;
+  let end = 0;
+  while (
+    end < removed.length - start &&
+    end < added.length - start &&
+    key(removed[removed.length - 1 - end]) === key(added[added.length - 1 - end])
+  ) end++;
+
+  const before = removed.slice(start, removed.length - end);
+  const after = added.slice(start, added.length - end);
+  const middle: string[] = [];
+  let i = 0;
+  let j = 0;
+
+  // Skip the comparison for very large blocks to keep the UI responsive.
+  if (before.length * after.length <= 4_000_000) {
+    const table = Array.from({length: before.length + 1}, () => new Uint32Array(after.length + 1));
+    for (let a = before.length - 1; a >= 0; a--) {
+      for (let b = after.length - 1; b >= 0; b--) {
+        table[a][b] = key(before[a]) === key(after[b])
+          ? table[a + 1][b + 1] + 1
+          : Math.max(table[a + 1][b], table[a][b + 1]);
+      }
+    }
+    while (i < before.length && j < after.length) {
+      if (key(before[i]) === key(after[j])) {
+        middle.push(context(after[j]));
+        i++;
+        j++;
+      } else if (table[i + 1][j] >= table[i][j + 1]) {
+        middle.push(before[i++]);
+      } else {
+        middle.push(after[j++]);
+      }
+    }
+  }
+
+  return [
+    ...added.slice(0, start).map(context),
+    ...middle,
+    ...before.slice(i),
+    ...after.slice(j),
+    ...added.slice(added.length - end).map(context),
+  ];
+}
+
+// Splits a hunk so that only changes and 3 lines around them remain.
+function toHunks(body: string[], oldLine: number, newLine: number): string[] {
+  const keep = body.map(() => false);
+  body.forEach((line, index) => {
+    if (line.startsWith(' ')) return;
+    for (let k = Math.max(0, index - 3); k <= Math.min(body.length - 1, index + 3); k++) keep[k] = true;
+  });
+
+  const result: string[] = [];
+  let segment: string[] = [];
+  let oldStart = oldLine;
+  let newStart = newLine;
+  const flush = () => {
+    if (segment.length === 0) return;
+    const oldCount = segment.filter((line) => !line.startsWith('+')).length;
+    const newCount = segment.filter((line) => !line.startsWith('-')).length;
+    result.push(
+      `@@ -${oldCount ? oldStart : oldStart - 1},${oldCount} +${newCount ? newStart : newStart - 1},${newCount} @@`,
+      ...segment,
+    );
+    segment = [];
+  };
+
+  body.forEach((line, index) => {
+    if (keep[index]) {
+      if (segment.length === 0) {
+        oldStart = oldLine;
+        newStart = newLine;
+      }
+      segment.push(line);
+    } else {
+      flush();
+    }
+    if (!line.startsWith('+')) oldLine++;
+    if (!line.startsWith('-')) newLine++;
+  });
+  flush();
+  return result;
+}
+
+function compactDiff(diffText: string): string {
+  const lines = diffText.split('\n');
+  const result: string[] = [];
+
+  for (let index = 0; index < lines.length; index++) {
+    const header = lines[index].match(/^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@/);
+    if (!header) {
+      result.push(lines[index]);
+      continue;
+    }
+
+    let oldLeft = Number(header[2] ?? 1);
+    let newLeft = Number(header[4] ?? 1);
+    const oldStart = Number(header[1]) + (oldLeft === 0 ? 1 : 0);
+    const newStart = Number(header[3]) + (newLeft === 0 ? 1 : 0);
+    const body: string[] = [];
+    let removed: string[] = [];
+    let added: string[] = [];
+    const flush = () => {
+      body.push(...mergeRun(removed, added));
+      removed = [];
+      added = [];
+    };
+
+    while (index + 1 < lines.length && (oldLeft > 0 || newLeft > 0 || lines[index + 1].startsWith('\\'))) {
+      const line = lines[++index];
+      if (line.startsWith('\\')) continue;
+      if (line.startsWith('-')) {
+        removed.push(line);
+        oldLeft--;
+      } else if (line.startsWith('+')) {
+        added.push(line);
+        newLeft--;
+      } else {
+        flush();
+        body.push(line || ' ');
+        oldLeft--;
+        newLeft--;
+      }
+    }
+    flush();
+    result.push(...toHunks(body, oldStart, newStart));
+  }
+
+  return result.join('\n');
+}
+
 function countChanges(file: FileData) {
   let added = 0;
   let removed = 0;
@@ -190,7 +329,7 @@ function DiffSection({diffText, secondary}: { diffText: string; secondary: strin
   const files = useMemo<FileData[]>(() => {
     if (diffText.trim() === '') return [];
     try {
-      return parseDiff(diffText, {nearbySequences: 'zip'});
+      return parseDiff(compactDiff(diffText), {nearbySequences: 'zip'});
     } catch {
       return [];
     }
@@ -259,11 +398,15 @@ export default function DesktopApp() {
   const [dragging, setDragging] = useState(false);
   const [output, setOutput] = useState('');
   const [parsedEdits, setParsedEdits] = useState<Edit[]>([]);
+  const [summary, setSummary] = useState<{ text: string; target: string; expected: number; applicable: number } | null>(null);
   const [applied, setApplied] = useState(false);
   const [showPrePrompt, setShowPrePrompt] = useState(false);
   const [showTechStack, setShowTechStack] = useState(false);
   const [pasteStatus, setPasteStatus] = useState<'idle' | 'pasted' | 'failed'>('idle');
   const jobController = useRef<AbortController | null>(null);
+  const [autoProceed, setAutoProceed] = useState(() => localStorage.getItem('autoProceedOnPaste') === 'true');
+  const [pasteTick, setPasteTick] = useState(0);
+  const pastedRef = useRef(false);
   const brutalRef = useRef(false);
 
   const desktop = isTauri();
@@ -367,20 +510,49 @@ export default function DesktopApp() {
     setBusy(true);
     setError(null);
     setOutput('');
+    setParsedEdits([]);
+    setSummary(null);
+    const expected = settings.text.match(/^[ \t]*FIND:\s*```/gm)?.length ?? 0;
+    const isFindReplace = (edit: Edit) => !edit.create && !edit.delete;
+    let applicable = 0;
     try {
+      const target = settings.target.trim();
       const edits = parseEdits(settings.text);
-      const {output: returned} = await previewEdits(settings.target.trim(), edits, controller.signal);
-      setParsedEdits(edits);
-      setApplied(false);
-      setOutput(returned);
+      try {
+        const {output: returned} = await previewEdits(target, edits, controller.signal);
+        applicable = edits.filter(isFindReplace).length;
+        setParsedEdits(edits);
+        setApplied(false);
+        setOutput(returned);
+      } catch (failure) {
+        // Try the edits one by one, on top of those that already work, to count the applicable ones.
+        const accepted: Edit[] = [];
+        for (const edit of edits) {
+          try {
+            await previewEdits(target, [...accepted, edit], controller.signal);
+            accepted.push(edit);
+          } catch {
+            // This edit cannot be applied.
+          }
+        }
+        applicable = accepted.filter(isFindReplace).length;
+        throw failure;
+      }
     } catch (caught) {
       if (!controller.signal.aborted) {
         setError(errorMessage(caught, 'The request failed.'));
       }
     } finally {
+      if (!controller.signal.aborted) {
+        setSummary({text: settings.text, target: settings.target, expected, applicable});
+      }
       setBusy(false);
     }
   };
+
+  useEffect(() => {
+    if (pasteTick > 0 && autoProceed) void proceed();
+  }, [pasteTick]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const applyAll = async () => {
     if (parsedEdits.length === 0 || !canBrowse) return;
@@ -417,6 +589,7 @@ export default function DesktopApp() {
         return;
       }
       update({text: value});
+      setPasteTick((previous) => previous + 1);
       setPasteStatus('pasted');
       setError(null);
       window.setTimeout(() => setPasteStatus('idle'), 1500);
@@ -456,32 +629,46 @@ export default function DesktopApp() {
     settings.displayMode === 'full' ? 600 : settings.displayMode === 'pocket' ? 480 : 280;
 
   useEffect(() => {
-    if (!desktop) return;
-    void getCurrentWindow()
-      .setMinSize(new LogicalSize(windowMinWidth, windowMinHeight))
-      .catch((caught: unknown) => {
-        console.error('Could not update the window minimum size.', caught);
-      });
-  }, [desktop, windowMinHeight, windowMinWidth]);
-
-  useEffect(() => {
-    if (!desktop) return;
+    if (!desktop || !loaded) return;
     const appWindow = getCurrentWindow();
+    let cancelled = false;
     const configureSize = async () => {
       try {
-        if (brutal) {
-          const size = new LogicalSize(640, 520);
-          await appWindow.setMaxSize(size);
-          await appWindow.setSize(size);
-        } else {
-          await appWindow.setMaxSize(undefined);
+        // Lift the previous limits first so they cannot conflict with the new ones.
+        await appWindow.setMaxSize(undefined);
+        await appWindow.setMinSize(new LogicalSize(windowMinWidth, windowMinHeight));
+        if (cancelled) return;
+
+        const maximized = await appWindow.isMaximized();
+        if (settings.displayMode === 'full') {
+          if (maximized) return;
+          // Grow to the minimum, but keep a window that is already larger.
+          const scale = await appWindow.scaleFactor();
+          const current = (await appWindow.innerSize()).toLogical(scale);
+          if (cancelled) return;
+          await appWindow.setSize(new LogicalSize(
+            Math.max(current.width, windowMinWidth),
+            Math.max(current.height, windowMinHeight),
+          ));
+          return;
         }
+
+        if (maximized) await appWindow.unmaximize();
+        if (cancelled) return;
+        const size = brutal
+          ? new LogicalSize(640, 520)
+          : new LogicalSize(windowMinWidth, windowMinHeight);
+        await appWindow.setSize(size);
+        if (brutal && !cancelled) await appWindow.setMaxSize(size);
       } catch (caught: unknown) {
-        console.error('Could not update the predefined window size.', caught);
+        console.error('Could not update the window size.', caught);
       }
     };
     void configureSize();
-  }, [brutal, desktop]);
+    return () => {
+      cancelled = true;
+    };
+  }, [brutal, desktop, loaded, settings.displayMode, windowMinHeight, windowMinWidth]);
 
   useEffect(() => {
     if (!desktop) return;
@@ -649,6 +836,23 @@ export default function DesktopApp() {
               mode={settings.displayMode}
               onChange={(displayMode) => update({displayMode})}
             />
+            <details className="relative">
+              <summary className={`${secondary} cursor-pointer list-none !px-2 !py-1.5 text-xs`}>Settings</summary>
+              <div className="absolute right-0 z-50 mt-1 w-56 rounded border border-stone-700 bg-stone-900 p-3 shadow-2xl">
+                <label className="flex cursor-pointer items-center gap-2 text-xs text-stone-200">
+                  <input
+                    checked={autoProceed}
+                    className="accent-orange-500"
+                    onChange={(event) => {
+                      setAutoProceed(event.target.checked);
+                      localStorage.setItem('autoProceedOnPaste', String(event.target.checked));
+                    }}
+                    type="checkbox"
+                  />
+                  Auto proceed on paste
+                </label>
+              </div>
+            </details>
             {brutal && (
               <button
                 aria-label="Always on top"
@@ -707,7 +911,7 @@ export default function DesktopApp() {
           </div>
         </header>
 
-        {settings.displayMode !== 'pocket' && showTechStack && (
+        {showTechStack && (
           <div
             className={brutal ? 'fixed inset-0 z-20 bg-stone-950/30' : undefined}
             onClick={
@@ -718,11 +922,6 @@ export default function DesktopApp() {
                 : undefined
             }
           >
-```
-
-FILE: DesktopApp.tsx
-FIND:
-
             <aside
               id="tech-stack"
               className={
@@ -806,7 +1005,7 @@ FIND:
           </div>
         )}
 
-        {!pocket && (
+        {!brutal && (
           <div className="flex flex-col gap-2">
             <div className="flex items-center justify-between">
               <label className={label} htmlFor="pre-prompt">
@@ -951,7 +1150,17 @@ FIND:
               autoCorrect="off"
               autoFocus
               className={`${field} min-h-80 flex-1 resize-y overflow-auto whitespace-pre p-4 font-mono text-sm leading-relaxed`}
-              onChange={(event) => update({text: event.target.value})}
+              onChange={(event) => {
+                update({text: event.target.value});
+                if (pastedRef.current) {
+                  pastedRef.current = false;
+                  setPasteTick((previous) => previous + 1);
+                }
+              }}
+              onPaste={() => {
+                pastedRef.current = true;
+                window.setTimeout(() => (pastedRef.current = false), 0);
+              }}
               onKeyDown={(event) => {
                 if ((event.ctrlKey || event.metaKey) && event.key === 'Enter') {
                   event.preventDefault();
@@ -967,6 +1176,27 @@ FIND:
         </div>
 
         <div className="flex items-center justify-end gap-4">
+          {summary && summary.text === settings.text && summary.target === settings.target && (
+            <div
+              className={`snap-pop mr-auto flex items-center gap-3 rounded border-2 px-4 py-2 font-mono ${
+                summary.applicable < summary.expected
+                  ? 'border-rose-500 bg-rose-500/15 text-rose-300'
+                  : 'border-emerald-500 bg-emerald-500/15 text-emerald-300'
+              }`}
+              role="status"
+            >
+              <FeedbackIcon className="h-6 w-6" kind={summary.applicable < summary.expected ? 'failed' : 'success'}/>
+              <span className="text-2xl font-bold tabular-nums">
+                {summary.applicable}/{summary.expected}
+              </span>
+              <span className="text-sm font-medium">
+                find/replace applicable
+                {summary.applicable < summary.expected && (
+                  <span className="block text-xs">{summary.expected - summary.applicable} cannot be applied</span>
+                )}
+              </span>
+            </div>
+          )}
           <div className={`flex shrink-0 items-center gap-2 ${brutal ? 'justify-end' : ''}`}>
             {parsedEdits.length > 0 && (
               <button
