@@ -622,7 +622,7 @@ export default function DesktopApp() {
               </button>
             </h1>
             <span className="font-mono text-xs text-stone-500">
-                            {desktop ? 'Tauri desktop' : 'Web preview'}
+                            {desktop ? 'desktop' : 'web preview'}
                         </span>
             <button
               aria-controls="error-logs"
