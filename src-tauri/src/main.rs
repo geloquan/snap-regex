@@ -1,9 +1,10 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+use ignore::WalkBuilder;
 use serde::{Deserialize, Serialize};
 use std::{
   fs,
-  path::{Path, PathBuf},
+  path::{Component, Path, PathBuf},
 };
 
 #[derive(Debug, Deserialize)]
@@ -23,37 +24,29 @@ struct ResultPayload {
 }
 
 fn collect_files(target: &Path) -> Result<Vec<PathBuf>, String> {
-  if target.is_file() {
-    return Ok(vec![target.to_path_buf()]);
-  }
   if !target.is_dir() {
-    return Err(format!("Target does not exist: {}", target.display()));
+    return Err(format!(
+      "Project root does not exist or is not a directory: {}",
+      target.display()
+    ));
   }
-  let mut files = Vec::new();
-  let mut pending = vec![target.to_path_buf()];
-  while let Some(directory) = pending.pop() {
-    for entry in fs::read_dir(&directory).map_err(|error| format!("Could not read {}: {error}", directory.display()))? {
-      let path = entry
-        .map_err(|error| format!("Could not inspect {}: {error}", directory.display()))?
-        .path();
-      if path.is_dir() {
-        pending.push(path);
-      } else if path.is_file() {
-        files.push(path);
-      }
-    }
-  }
-  Ok(files)
+
+  WalkBuilder::new(target)
+    .hidden(false)
+    .git_ignore(true)
+    .git_global(false)
+    .git_exclude(false)
+    .parents(false)
+    .build()
+    .filter_map(|entry| match entry {
+      Ok(entry) if entry.file_type().is_some_and(|file_type| file_type.is_file()) => Some(Ok(entry.into_path())),
+      Ok(_) => None,
+      Err(error) => Some(Err(format!("Could not inspect project root: {error}"))),
+    })
+    .collect()
 }
 
 fn relative_name(target: &Path, file: &Path) -> String {
-  if target.is_file() {
-    return target
-      .file_name()
-      .and_then(|name| name.to_str())
-      .unwrap_or_default()
-      .replace('\\', "/");
-  }
   file
     .strip_prefix(target)
     .unwrap_or(file)
@@ -63,14 +56,6 @@ fn relative_name(target: &Path, file: &Path) -> String {
 
 fn find_file(target: &Path, files: &[PathBuf], name: &str) -> Option<PathBuf> {
   let normalized = name.replace('\\', "/").trim_start_matches("./").to_string();
-  if target.is_file() {
-    let target_name = target.file_name().and_then(|part| part.to_str()).unwrap_or_default();
-    let target_path = target.to_string_lossy().replace('\\', "/");
-    return (normalized == target_name
-      || normalized == target_path
-      || target_path.ends_with(&format!("/{normalized}")))
-      .then(|| target.to_path_buf());
-  }
   files
     .iter()
     .find(|path| {
@@ -84,11 +69,18 @@ fn find_file(target: &Path, files: &[PathBuf], name: &str) -> Option<PathBuf> {
 fn diff_for(path: &str, old: &str, new: &str, create: bool, delete: bool) -> String {
   let old_lines = old.lines().count();
   let new_lines = new.lines().count();
-  let old_header = if create { "/dev/null".to_string() } else { format!("a/{path}") };
-  let new_header = if delete { "/dev/null".to_string() } else { format!("b/{path}") };
-  let mut output = format!(
-    "diff --git a/{path} b/{path}\n--- {old_header}\n+++ {new_header}\n@@ -1,{old_lines} +1,{new_lines} @@\n"
-  );
+  let old_header = if create {
+    "/dev/null".to_string()
+  } else {
+    format!("a/{path}")
+  };
+  let new_header = if delete {
+    "/dev/null".to_string()
+  } else {
+    format!("b/{path}")
+  };
+  let mut output =
+    format!("diff --git a/{path} b/{path}\n--- {old_header}\n+++ {new_header}\n@@ -1,{old_lines} +1,{new_lines} @@\n");
   for line in old.lines() {
     output.push_str(&format!("-{line}\n"));
   }
@@ -104,25 +96,28 @@ fn process(target: String, edits: Vec<Edit>, write: bool) -> Result<ResultPayloa
   let mut planned: Vec<(PathBuf, String, String, bool, bool)> = Vec::new();
   for edit in &edits {
     let path = if edit.create {
-      if !target_path.is_dir() {
-        return Err("CREATE edits require a directory target.".into());
+      if Path::new(&edit.file).components().any(|component| {
+        matches!(
+          component,
+          Component::ParentDir | Component::RootDir | Component::Prefix(_)
+        )
+      }) {
+        return Err(format!("Edit path must be relative to the project root: {}", edit.file));
       }
       let candidate = target_path.join(&edit.file);
-      if candidate.strip_prefix(&target_path).is_err() {
-        return Err(format!("Edit path escapes target: {}", edit.file));
-      }
       candidate
     } else {
       find_file(&target_path, &files, &edit.file)
         .ok_or_else(|| format!("Could not find '{}' under {}", edit.file, target))?
     };
-    let old = if let Some((_, _, current, _, _)) = planned.iter().find(|(planned_path, _, _, _, _)| planned_path == &path) {
-      current.clone()
-    } else if path.exists() {
-      fs::read_to_string(&path).map_err(|error| format!("Could not read {}: {error}", path.display()))?
-    } else {
-      String::new()
-    };
+    let old =
+      if let Some((_, _, current, _, _)) = planned.iter().find(|(planned_path, _, _, _, _)| planned_path == &path) {
+        current.clone()
+      } else if path.exists() {
+        fs::read_to_string(&path).map_err(|error| format!("Could not read {}: {error}", path.display()))?
+      } else {
+        String::new()
+      };
     let new = if edit.delete {
       if !path.exists() {
         return Err(format!("Cannot delete missing file: {}", path.display()));
@@ -144,7 +139,10 @@ fn process(target: String, edits: Vec<Edit>, write: bool) -> Result<ResultPayloa
       }
       old.replacen(&edit.find, &edit.replace, 1)
     };
-    if let Some((_, _, current, _, _)) = planned.iter_mut().find(|(planned_path, _, _, _, _)| planned_path == &path) {
+    if let Some((_, _, current, _, _)) = planned
+      .iter_mut()
+      .find(|(planned_path, _, _, _, _)| planned_path == &path)
+    {
       *current = new;
     } else {
       planned.push((path, old, new, edit.create, edit.delete));
@@ -153,7 +151,13 @@ fn process(target: String, edits: Vec<Edit>, write: bool) -> Result<ResultPayloa
   let mut output = String::new();
   for (path, old, new, create, delete) in &planned {
     if old != new || *create || *delete {
-      output.push_str(&diff_for(&relative_name(&target_path, path), old, new, *create, *delete));
+      output.push_str(&diff_for(
+        &relative_name(&target_path, path),
+        old,
+        new,
+        *create,
+        *delete,
+      ));
     }
   }
   if write {
@@ -172,7 +176,10 @@ fn process(target: String, edits: Vec<Edit>, write: bool) -> Result<ResultPayloa
     }
   }
   Ok(ResultPayload {
-    files: planned.iter().filter(|(_, old, new, create, delete)| old != new || *create || *delete).count(),
+    files: planned
+      .iter()
+      .filter(|(_, old, new, create, delete)| old != new || *create || *delete)
+      .count(),
     edits: edits.len(),
     output,
   })

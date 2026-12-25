@@ -425,12 +425,12 @@ export default function DesktopApp() {
   const requestAccess = async () => {
     try {
       const granted = await ask(
-        'Snap Regex uses the file or folder locations you choose to process edits. Dragging or selecting a file only provides its path; it does not upload the file contents. Allow file access?',
-        {title: 'File access', kind: 'info', okLabel: 'Allow', cancelLabel: 'Not now'},
+        'Snap Regex uses the project root you choose to process edits. Dragging or selecting a folder only provides its path; it does not upload file contents. Allow project access?',
+        {title: 'Project access', kind: 'info', okLabel: 'Allow', cancelLabel: 'Not now'},
       );
       update({fsAccess: granted ? 'granted' : 'denied'});
     } catch (caught) {
-      setError(caught instanceof Error ? caught.message : 'Could not request file access.');
+      setError(caught instanceof Error ? caught.message : 'Could not request project access.');
     }
   };
 
@@ -468,7 +468,7 @@ export default function DesktopApp() {
         } else if (payload.type === 'drop') {
           setDragging(false);
           if (payload.paths.length !== 1) {
-            setError('Drop one file or folder at a time.');
+            setError('Drop one project root at a time.');
             return;
           }
           setError(null);
@@ -488,10 +488,10 @@ export default function DesktopApp() {
     };
   }, [canBrowse]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  const browse = async (directory: boolean) => {
+  const browse = async () => {
     setError(null);
     try {
-      const picked = await open({directory, multiple: false});
+      const picked = await open({directory: true, multiple: false});
       if (typeof picked === 'string') {
         update({target: picked});
         setOutput('');
@@ -996,11 +996,11 @@ export default function DesktopApp() {
             className="flex items-center justify-between gap-4 rounded border border-stone-800 border-l-2 border-l-orange-500 bg-stone-900 px-4 py-3 text-sm text-stone-300">
                         <span>
                             {settings.fsAccess === 'denied'
-                              ? 'File access is off. Allow it to browse for files and folders.'
-                              : 'Allow file access to choose a file or folder path.'}
+                              ? 'Project access is off. Allow it to browse for a project root.'
+                              : 'Allow project access to choose a project root.'}
                         </span>
             <button className={secondary} onClick={() => void requestAccess()} type="button">
-              Allow file access
+              Allow project access
             </button>
           </div>
         )}
@@ -1050,7 +1050,7 @@ export default function DesktopApp() {
         >
           <div className="flex items-center justify-between gap-3">
             <label className={label} htmlFor="target">
-              What dir/file?
+              Project root
             </label>
             <span className={`flex items-center gap-2 text-xs ${dragging ? 'text-orange-300' : 'text-stone-500'}`}>
               <svg
@@ -1069,9 +1069,9 @@ export default function DesktopApp() {
               {dragging
                 ? 'Release to set the target'
                 : canBrowse
-                  ? 'Drag a file or folder here, or browse'
+                  ? 'Drag a project root here, or browse'
                   : desktop
-                    ? 'Allow file access to drop or browse'
+                    ? 'Allow project access to drop or browse'
                     : 'Type a path'}
             </span>
           </div>
@@ -1083,8 +1083,8 @@ export default function DesktopApp() {
               onChange={(event) => update({target: event.target.value})}
               placeholder={
                 canBrowse || !desktop
-                  ? 'Or type or paste a path…'
-                  : 'Allow file access to choose a path'
+                  ? 'Type or paste the project root path…'
+                  : 'Allow project access to choose a path'
               }
               spellCheck={false}
               type="text"
@@ -1095,18 +1095,10 @@ export default function DesktopApp() {
                 <button
                   className={secondary}
                   disabled={!canBrowse}
-                  onClick={() => void browse(false)}
+                  onClick={() => void browse()}
                   type="button"
                 >
-                  Browse file
-                </button>
-                <button
-                  className={secondary}
-                  disabled={!canBrowse}
-                  onClick={() => void browse(true)}
-                  type="button"
-                >
-                  Browse folder
+                  Browse project root
                 </button>
               </>
             )}

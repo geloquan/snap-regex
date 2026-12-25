@@ -2,7 +2,7 @@
 
 # Snap Regex
 
-**Paste a chatbot's response, pick a file or folder, and apply its changes. No per-edit copy-paste.**
+**Paste a chatbot's response, pick a project root, and apply its changes. No per-edit copy-paste.**
 
 ![Rust](https://img.shields.io/badge/Rust-000000?style=flat&logo=rust&logoColor=white)
 ![Laravel](https://img.shields.io/badge/Laravel-FF2D20?style=flat&logo=laravel&logoColor=white)
@@ -25,7 +25,7 @@ tedious part yourself. You have to tell it to answer in find/replace format, the
 paste it into the right place.
 
 Snap Regex removes that step. Copy the chatbot's whole response, explanation included, and paste it into Snap Regex.
-Tell it which file or directory to change, review the diff, and apply.
+Tell it which project root to change, review the diff, and apply.
 
 ## The Workflow
 
@@ -47,7 +47,7 @@ Tell it which file or directory to change, review the diff, and apply.
 5. Copy the response, including its explanation.
 6. Open Snap Regex.
 7. Paste the response into **LLM response**.
-8. Enter the target in **What dir/file?**.
+8. Enter the target in **Project root**.
 9. Click **Proceed**.
 10. Review the diffs.
 11. Click **Apply**.
@@ -57,7 +57,7 @@ Tell it which file or directory to change, review the diff, and apply.
 flowchart LR
   subgraph Input
     A[LLM response]
-    B[Target dir/file]
+    B[Project root]
   end
   C[Parse edits]
   D[Match in target]
@@ -73,7 +73,8 @@ flowchart LR
 ## Features
 
 - **Paste the whole response**: explanation and edits together. Snap Regex pulls out the edits and ignores the prose.
-- **File or directory target**: apply edits to one file, or traverse a directory and apply them across it.
+- **Project root target**: traverse the project root and apply edits to files under it.
+- **Git-aware traversal**: the root project's `.gitignore` controls which files are discovered; `.gitignore` itself remains editable.
 - **Diff preview**: see every change before it is written.
 - **One-click apply**: all edits are written in one action, not one paste at a time.
 - **Regex mode**: use regex patterns for matching when exact text isn't enough.
@@ -143,7 +144,7 @@ must be deployed and running at `VITE_API_URL` (default: `http://localhost:8000`
 - Regex patterns are handled safely to avoid pathological matching.
 - Edits that match nothing, or match more than once, are reported instead of being silently skipped or applied blindly.
 - Nothing is written until you click **Apply**.
-- The desktop app asks for in-app consent before enabling file and folder selection. Drag-and-drop and the native
+- The desktop app asks for in-app consent before enabling project-root selection. Drag-and-drop and the native
   picker provide the selected path; file contents are not uploaded by the picker.
 - Administrator elevation is not required for normal user files. Windows still controls access to protected locations,
   which may require separate operating-system permissions.

@@ -1,6 +1,6 @@
 export const PRE_PROMPT = `Express every code change as find/replace edits, one block per edit, in exactly this format:
 
-FILE: <path relative to the target>
+FILE: <path relative to the project root>
 FIND:
 \`\`\`
 <exact existing text, copied verbatim>
@@ -29,5 +29,5 @@ Rules:
 - State as fact only what the code establishes. Label claims about runtime behavior, rendering or test results as unverified.
 - To create a file, write CREATE: <path> followed by one fenced block with the full contents.
 - To delete a file, write DELETE: <path> on its own line. Only delete files explicitly requested by the user.
-- Use paths relative to the target and never use absolute paths or parent-directory segments.
+- Use paths relative to the project root and never use absolute paths or parent-directory segments.
 - Explanations are allowed outside the blocks.`;
