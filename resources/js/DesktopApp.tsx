@@ -19,6 +19,25 @@ const licenseUrl = `${repositoryUrl}/blob/main/LICENSE.md`;
 
 type ErrorLog = { id: number; message: string; time: Date };
 
+const errorLogsKey = 'errorLogs';
+const maxStoredErrorLogs = 100;
+
+function loadErrorLogs(): { logs: ErrorLog[]; unread: number } {
+  try {
+    const saved = JSON.parse(localStorage.getItem(errorLogsKey) ?? 'null') as {
+      logs: { id: number; message: string; time: string }[];
+      unread: number;
+    } | null;
+    if (!saved) return {logs: [], unread: 0};
+    return {
+      logs: saved.logs.map((log) => ({...log, time: new Date(log.time)})),
+      unread: saved.unread,
+    };
+  } catch {
+    return {logs: [], unread: 0};
+  }
+}
+
 type FeedbackIconKind = 'copy' | 'paste' | 'success' | 'failed';
 
 function FeedbackIcon({kind, className = 'h-4 w-4'}: { kind: FeedbackIconKind; className?: string }) {
@@ -382,11 +401,23 @@ export default function DesktopApp() {
   const [settings, setSettings] = useState<Settings>(defaultSettings);
   const [loaded, setLoaded] = useState(false);
   const [busy, setBusy] = useState(false);
-  const [errorLogs, setErrorLogs] = useState<ErrorLog[]>([]);
-  const [readCount, setReadCount] = useState(0);
+  const [storedErrors] = useState(loadErrorLogs);
+  const [errorLogs, setErrorLogs] = useState<ErrorLog[]>(storedErrors.logs);
+  const [readCount, setReadCount] = useState(storedErrors.logs.length - storedErrors.unread);
   const [showErrorLogs, setShowErrorLogs] = useState(false);
-  const nextLogId = useRef(0);
+  const nextLogId = useRef((storedErrors.logs[storedErrors.logs.length - 1]?.id ?? -1) + 1);
   const unreadErrors = Math.max(0, errorLogs.length - readCount);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(errorLogsKey, JSON.stringify({
+        logs: errorLogs.slice(-maxStoredErrorLogs),
+        unread: Math.min(unreadErrors, maxStoredErrorLogs),
+      }));
+    } catch (caught) {
+      console.error('Could not save the error logs.', caught);
+    }
+  }, [errorLogs, unreadErrors]);
   const setError = (message: string | null) => {
     if (message === null) return;
     setErrorLogs((previous) => [...previous, {id: nextLogId.current++, message, time: new Date()}]);
@@ -400,6 +431,7 @@ export default function DesktopApp() {
   const [parsedEdits, setParsedEdits] = useState<Edit[]>([]);
   const [summary, setSummary] = useState<{ text: string; target: string; expected: number; applicable: number } | null>(null);
   const [applied, setApplied] = useState(false);
+  const [appliedCount, setAppliedCount] = useState<number | null>(null);
   const [showPrePrompt, setShowPrePrompt] = useState(false);
   const [showTechStack, setShowTechStack] = useState(false);
   const [pasteStatus, setPasteStatus] = useState<'idle' | 'pasted' | 'failed'>('idle');
@@ -419,6 +451,8 @@ export default function DesktopApp() {
     (!desktop || settings.fsAccess === 'granted') &&
     settings.target.trim() !== '' &&
     settings.text.trim() !== '';
+  const previewCurrent =
+    summary !== null && summary.text === settings.text && summary.target === settings.target;
 
   const update = (patch: Partial<Settings>) => setSettings((previous) => ({...previous, ...patch}));
 
@@ -512,6 +546,7 @@ export default function DesktopApp() {
     setOutput('');
     setParsedEdits([]);
     setSummary(null);
+    setAppliedCount(null);
     const expected = settings.text.match(/^[ \t]*FIND:\s*```/gm)?.length ?? 0;
     const isFindReplace = (edit: Edit) => !edit.create && !edit.delete;
     let applicable = 0;
@@ -555,7 +590,7 @@ export default function DesktopApp() {
   }, [pasteTick]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const applyAll = async () => {
-    if (parsedEdits.length === 0 || !canBrowse) return;
+    if (!previewCurrent || parsedEdits.length === 0 || !canBrowse) return;
     setBusy(true);
     setError(null);
     try {
@@ -566,6 +601,7 @@ export default function DesktopApp() {
       );
       setOutput(returned);
       setApplied(true);
+      setAppliedCount(parsedEdits.length);
     } catch (caught) {
       setError(errorMessage(caught, 'Could not apply edits.'));
     } finally {
@@ -580,6 +616,16 @@ export default function DesktopApp() {
     setParsedEdits([]);
     setApplied(false);
   };
+
+  // Reset shortly after a successful apply, unless the inputs changed in the meantime.
+  useEffect(() => {
+    if (!applied || !previewCurrent) return;
+    const timer = window.setTimeout(() => {
+      clearText();
+      setSummary(null);
+    }, 1500);
+    return () => window.clearTimeout(timer);
+  }, [applied, previewCurrent]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const pasteResponse = async () => {
     try {
@@ -913,22 +959,14 @@ export default function DesktopApp() {
 
         {showTechStack && (
           <div
-            className={brutal ? 'fixed inset-0 z-20 bg-stone-950/30' : undefined}
-            onClick={
-              brutal
-                ? (event) => {
-                    if (!(event.target as HTMLElement).closest('a')) setShowTechStack(false);
-                  }
-                : undefined
-            }
+            className="fixed inset-0 z-20 bg-stone-950/30"
+            onClick={(event) => {
+              if (!(event.target as HTMLElement).closest('a')) setShowTechStack(false);
+            }}
           >
             <aside
               id="tech-stack"
-              className={
-                brutal
-                  ? 'fixed inset-y-0 left-0 z-20 w-72 max-w-[85%] overflow-y-auto border-r border-stone-700 bg-stone-900/70 px-4 py-4 text-xs text-stone-300 shadow-2xl backdrop-blur-md'
-                  : 'rounded border border-stone-800 bg-stone-900 px-4 py-3 text-xs text-stone-400'
-              }
+              className="fixed inset-y-0 left-0 z-20 w-72 max-w-[85%] overflow-y-auto border-r border-stone-700 bg-stone-900/70 px-4 py-4 text-xs text-stone-300 shadow-2xl backdrop-blur-md"
             >
               <div className="flex flex-wrap items-baseline justify-between gap-2">
                 <h2 className="font-mono text-sm font-medium text-stone-200">Tech stack</h2>
@@ -945,7 +983,7 @@ export default function DesktopApp() {
                   View source on GitHub
                 </a>
               </div>
-              <dl className="mt-3 grid gap-x-4 gap-y-1 sm:grid-cols-2">
+              <dl className="mt-3 grid gap-x-4 gap-y-1">
                 <div className="flex gap-2">
                   <dt className="text-stone-500">Language</dt>
                   <dd>Rust 1.99</dd>
@@ -1168,6 +1206,17 @@ export default function DesktopApp() {
         </div>
 
         <div className="flex items-center justify-end gap-4">
+          {appliedCount !== null && settings.text === '' && (
+            <div
+              className="snap-pop mr-auto flex items-center gap-3 rounded border-2 border-emerald-500 bg-emerald-500/15 px-4 py-2 font-mono text-emerald-300"
+              role="status"
+            >
+              <FeedbackIcon className="h-6 w-6" kind="success"/>
+              <span className="text-sm font-medium">
+                Applied successfully · {appliedCount} edit{appliedCount === 1 ? '' : 's'}
+              </span>
+            </div>
+          )}
           {summary && summary.text === settings.text && summary.target === settings.target && (
             <div
               className={`snap-pop mr-auto flex items-center gap-3 rounded border-2 px-4 py-2 font-mono ${
@@ -1190,7 +1239,7 @@ export default function DesktopApp() {
             </div>
           )}
           <div className={`flex shrink-0 items-center gap-2 ${brutal ? 'justify-end' : ''}`}>
-            {parsedEdits.length > 0 && (
+            {previewCurrent && parsedEdits.length > 0 && (
               <button
                 className="rounded bg-stone-100 px-4 py-2 text-sm font-medium text-stone-950 hover:bg-white disabled:cursor-not-allowed disabled:opacity-40 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-orange-400"
                 disabled={busy || applied || !canBrowse}
@@ -1214,7 +1263,7 @@ export default function DesktopApp() {
           </div>
         </div>
 
-        {!brutal && <DiffSection diffText={output} secondary={secondary}/>}
+        {!brutal && <DiffSection diffText={previewCurrent ? output : ''} secondary={secondary}/>}
       </section>
     </main>
   );
