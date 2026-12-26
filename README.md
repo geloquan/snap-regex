@@ -138,6 +138,16 @@ npm run tauri:build
 The installer and executable are written to `src-tauri/target/release/`. The Laravel Rust API is a separate process and
 must be deployed and running at `VITE_API_URL` (default: `http://localhost:8000`).
 
+### Download v0.1 for Windows
+
+The first release is tagged `v0.1`. GitHub Actions publishes a directly downloadable executable and a ZIP archive
+on the [v0.1 release page](https://github.com/geloquan/snap-regex/releases/tag/v0.1):
+
+- `snap-regex-desktop.exe` — portable executable from `src-tauri/target/release/`.
+- `snap-regex-desktop.zip` — ZIP containing that executable.
+
+See [`docs/BUILD.md`](docs/BUILD.md) for the exact build and release commands.
+
 ## Safety
 
 - Paths are validated and confined to the target you selected, so edits can't reach outside it.
