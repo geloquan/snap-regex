@@ -25,26 +25,24 @@ Tauri installers are written below `src-tauri\target\release\bundle\`.
 
 ## Create the v0.1 release
 
-Run these commands from a clean checkout after verifying the application version:
+Run these commands from a clean checkout after verifying the application version. This creates the GitHub
+Release; the published-release workflow then builds the application and uploads only the `.exe` asset:
 
 ```powershell
 git switch main
 git pull --ff-only
 git status --short
-git tag -a v0.1 -m "Snap Regex v0.1"
-git push origin v0.1
+gh release create v0.1 --target main --title "Snap Regex v0.1" --generate-notes
 ```
 
-Pushing `v0.1` starts `.github/workflows/release.yml` on GitHub Actions. The workflow builds the Windows
-application, keeps the release files under `src-tauri\target\release`, and creates a GitHub Release with only
-these application assets:
+Publishing `v0.1` starts `.github/workflows/release.yml` on GitHub Actions. The workflow builds the Windows
+application, keeps the release files under `src-tauri\target\release`, and uploads only this application asset:
 
 - `snap-regex-desktop.exe` — the directly downloadable portable executable from
   `src-tauri\target\release\snap-regex-desktop.exe`.
-- `snap-regex-desktop.zip` — a ZIP containing that executable, created in `src-tauri\target\release`.
 
-The GitHub Release assets are built application files, not a copy of the repository source code. Download the
-`.exe` to run it directly, or extract the ZIP and run the executable inside it.
+The GitHub Release contains only the built portable `.exe`, not a copy of the repository source code.
+Download and run the executable directly.
 
 The release can be downloaded from the repository's **Releases** page or through its asset URLs after the
 workflow completes:
@@ -53,5 +51,7 @@ workflow completes:
 https://github.com/geloquan/snap-regex/releases/tag/v0.1
 ```
 
-The desktop application does not include the Laravel Rust API. The API must be built and started separately,
-and `VITE_API_URL` must point to that running service.
+`npm run tauri:build` builds the Laravel Rust API first and embeds it in the desktop executable. The desktop
+executable extracts and starts the bundled API on `127.0.0.1:8000` before the frontend loads, then stops it
+when the application exits. On Windows, the API runs as a hidden background process without opening a command
+window, so the distributed `.exe` does not require a separately running API service.

@@ -2,10 +2,24 @@
 
 use ignore::WalkBuilder;
 use serde::{Deserialize, Serialize};
+#[cfg(windows)]
+use std::os::windows::process::CommandExt;
 use std::{
   fs,
+  net::TcpStream,
   path::{Component, Path, PathBuf},
+  process::{Child, Command, Stdio},
+  sync::{Arc, Mutex},
+  thread,
+  time::Duration,
 };
+use tauri::Manager;
+
+const API_HOST: &str = "127.0.0.1";
+const API_PORT: u16 = 8000;
+const EMBEDDED_API: &[u8] = include_bytes!(concat!(env!("CARGO_MANIFEST_DIR"), "/../target/release/snap-regex.exe"));
+
+struct ApiProcess(Arc<Mutex<Option<Child>>>);
 
 #[derive(Debug, Deserialize)]
 struct Edit {
@@ -146,7 +160,7 @@ fn process(target: String, edits: Vec<Edit>, write: bool) -> Result<ResultPayloa
       *current = new;
     } else {
       planned.push((path, old, new, edit.create, edit.delete));
-    }
+    };
   }
   let mut output = String::new();
   for (path, old, new, create, delete) in &planned {
@@ -195,12 +209,80 @@ fn apply_edits(target: String, edits: Vec<Edit>) -> Result<ResultPayload, String
   process(target, edits, true)
 }
 
+fn start_api(app: &tauri::App) -> Result<ApiProcess, Box<dyn std::error::Error>> {
+  let api_port = API_PORT.to_string();
+  let resource_api_dir = app.path().resource_dir()?.join("api");
+  let resource_api_path = resource_api_dir.join("snap-regex-api.exe");
+  let (api_dir, api_path) = if resource_api_path.is_file() {
+    (resource_api_dir, resource_api_path)
+  } else {
+    let api_dir = app.path().app_data_dir()?.join("api");
+    let api_path = api_dir.join("snap-regex-api.exe");
+    fs::create_dir_all(&api_dir)?;
+
+    if !api_path.is_file() || fs::metadata(&api_path)?.len() != EMBEDDED_API.len() as u64 {
+      fs::write(&api_path, EMBEDDED_API)?;
+    }
+
+    (api_dir, api_path)
+  };
+
+  if !api_path.is_file() {
+    return Err(format!("Bundled Laravel API was not found at {}", api_path.display()).into());
+  }
+
+  let mut command = Command::new(&api_path);
+  #[cfg(windows)]
+  command.creation_flags(0x08000000);
+
+  let mut child = command
+    .args(["serve", "--host", API_HOST, "--port", &api_port])
+    .current_dir(&api_dir)
+    .env("APP_BASE_PATH", &api_dir)
+    .env("APP_ENV", "production")
+    .env("APP_DEBUG", "false")
+    .env("APP_URL", format!("http://{API_HOST}:{API_PORT}"))
+    .env("DB_CONNECTION", "postgres")
+    .env("DATABASE_URL", "postgres://postgres@127.0.0.1/laravel")
+    .stdout(Stdio::null())
+    .stderr(Stdio::null())
+    .spawn()?;
+
+  for _ in 0..100 {
+    if TcpStream::connect((API_HOST, API_PORT)).is_ok() {
+      return Ok(ApiProcess(Arc::new(Mutex::new(Some(child)))));
+    }
+
+    thread::sleep(Duration::from_millis(50));
+  }
+
+  let _ = child.kill();
+  let _ = child.wait();
+  Err(format!("Laravel API did not start on {API_HOST}:{API_PORT}").into())
+}
+
 fn main() {
   tauri::Builder::default()
     .plugin(tauri_plugin_dialog::init())
     .plugin(tauri_plugin_opener::init())
     .plugin(tauri_plugin_store::Builder::new().build())
     .invoke_handler(tauri::generate_handler![preview_edits, apply_edits])
-    .run(tauri::generate_context!())
-    .expect("failed to run Snap Regex");
+    .setup(|app| {
+      let api = start_api(app)?;
+      app.manage(api);
+      Ok(())
+    })
+    .build(tauri::generate_context!())
+    .expect("failed to build Snap Regex")
+    .run(|app_handle, event| {
+      if matches!(event, tauri::RunEvent::ExitRequested { .. } | tauri::RunEvent::Exit) {
+        let api = app_handle.state::<ApiProcess>();
+        if let Ok(mut process) = api.0.lock() {
+          if let Some(mut child) = process.take() {
+            let _ = child.kill();
+            let _ = child.wait();
+          }
+        };
+      }
+    });
 }
